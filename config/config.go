@@ -14,16 +14,20 @@ type RedisConf struct {
 	Host     string
 	Port     string
 	Password string
-	DB       int // 数据库(0~15)
+	// 数据库(0~15)
+	// Database (0-15)
+	DB int
 }
 
 func Init() error {
 	// 加载 .env 文件
-	err := godotenv.Load("../.env")
+	// Load .env file
+	err := godotenv.Load("./.env")
 	if err != nil {
 		return fmt.Errorf("error loading .env file: %v", err)
 	}
 	// 加载环境变量到 viper
+	// Load environment variables into viper
 	viper.AutomaticEnv()
 
 	opt := copier.Option{IgnoreEmpty: true}

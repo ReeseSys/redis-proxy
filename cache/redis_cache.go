@@ -74,7 +74,9 @@ func newRedisCache(conf Config) Cache {
 			DialTimeout:   3 * time.Second,
 			ReadTimeout:   2 * time.Second,
 			WriteTimeout:  2 * time.Second,
-			ReadOnly:      true, // 允许从副本读取
+			// 允许从副本读取
+			// Allow reading from replicas
+			ReadOnly: true,
 		})
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()

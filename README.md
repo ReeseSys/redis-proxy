@@ -1,5 +1,7 @@
 # Redis Proxy
 
+[English Version](README.en.md)
+
 一个用 Go 语言实现的 Redis 代理服务器,支持单节点和集群模式,实现了 RESP 协议。
 
 ## 项目简介

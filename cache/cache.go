@@ -8,6 +8,7 @@ import (
 )
 
 // Cache 缓存接口
+// Cache interface
 type Cache interface {
 	Set(key string, value interface{}, expiration time.Duration) error
 	Get(key string) (interface{}, bool)
@@ -20,6 +21,7 @@ var Global Cache
 var once sync.Once
 
 // CacheType 缓存类型
+// CacheType cache type
 type CacheType string
 
 const (
@@ -33,15 +35,22 @@ func Init(cacheType CacheType, config Config) {
 }
 
 type Config struct {
-	Host     string // 单节点时，正常填。集群时用,号分隔多个地址
-	Port     string // 单节点时，正常填。集群时端口要求一样
+	// 单节点时，正常填。集群时用,号分隔多个地址
+	// For a single node, fill in normally. For a cluster, use commas to separate multiple addresses
+	Host string
+	// 单节点时，正常填。集群时端口要求一样
+	// For a single node, fill in normally. For a cluster, the port requirements are the same
+	Port     string
 	Password string
 	DB       int
 }
 
 // NewCache 创建新的缓存实例
+// NewCache creates a new cache instance
 func NewCache(cacheType CacheType, config Config) Cache {
-	return newRedisCache(config) // 默认使用redis-cache
+	// 默认使用redis-cache
+	// Default to using redis-cache
+	return newRedisCache(config)
 }
 
 func (c *redisCache) GetClient() *redis.Client {

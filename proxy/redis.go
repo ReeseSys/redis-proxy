@@ -23,6 +23,7 @@ type Server struct {
 
 func NewServer(listenAddr string) (*Server, error) {
 	// 创建Redis集群客户端
+	// Create Redis cluster client
 	var client *redis.Client
 	var clusterClient *redis.ClusterClient
 	hostList := strings.Split(config.Redis.Host, ",")
@@ -36,6 +37,7 @@ func NewServer(listenAddr string) (*Server, error) {
 	}
 
 	// 测试集群连接
+	// Test cluster connection
 	ctx := context.Background()
 	if clusterClient != nil {
 		if err := clusterClient.Ping(ctx).Err(); err != nil {
@@ -48,6 +50,7 @@ func NewServer(listenAddr string) (*Server, error) {
 	}
 
 	// 创建TCP监听器
+	// Create TCP listener
 	listener, err := net.Listen("tcp", listenAddr)
 	if err != nil {
 		return nil, fmt.Errorf("无法监听端口 %s: %v", listenAddr, err)
@@ -81,12 +84,14 @@ func (s *Server) handleConnection(conn net.Conn) {
 	reader := bufio.NewReader(conn)
 	for {
 		// 读取RESP协议命令
+		// Read RESP protocol command
 		command, err := readCommand(reader)
 		if err != nil {
 			return
 		}
 
 		// 处理命令
+		// Handle command
 		response, err := s.handleCommand(command)
 		if err != nil {
 			fmt.Printf("处理命令错误: %v\n", err)
@@ -94,6 +99,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 		}
 
 		// 发送响应
+		// Send response
 		if _, err := conn.Write(response); err != nil {
 			return
 		}
@@ -110,15 +116,18 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 	var err error
 
 	// 处理特殊错误的函数
+	// Function to handle special errors
 	handleRedisError := func(err error) ([]byte, error) {
 		if err == redis.Nil {
 			// 当键不存在时，返回 nil
+			// When the key does not exist, return nil
 			return formatResponse(nil), nil
 		}
 		return nil, err
 	}
 
 	// 统一使用大写命令进行处理
+	// Unify to use uppercase commands for processing
 	cmdName := strings.ToUpper(cmd[0])
 	switch cmdName {
 	case "PING":
@@ -126,6 +135,7 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 
 	case "AUTH":
 		// 总是返回 OK，因为我们不需要实际的认证
+		// Always return OK, because we don't need actual authentication
 		return []byte("+OK\r\n"), nil
 
 	case "QUIT":
@@ -156,6 +166,7 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 			return nil, fmt.Errorf("ERR wrong number of arguments for '%s' command", cmd[0])
 		}
 		// 解析过期时间（秒）
+		// Parse expiration time (seconds)
 		seconds, parseErr := strconv.ParseInt(cmd[2], 10, 64)
 		if parseErr != nil {
 			return nil, fmt.Errorf("ERR value is not an integer or out of range")
@@ -255,6 +266,7 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 			return nil, fmt.Errorf("ERR wrong number of arguments for '%s' command", cmd[0])
 		}
 		// 将[]string转换为[]interface{}
+		// Convert []string to []interface{}
 		members := make([]interface{}, len(cmd)-2)
 		for i, v := range cmd[2:] {
 			members[i] = v
@@ -270,6 +282,7 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 			return nil, fmt.Errorf("ERR wrong number of arguments for '%s' command", cmd[0])
 		}
 		// 将[]string转换为[]interface{}
+		// Convert []string to []interface{}
 		members := make([]interface{}, len(cmd)-2)
 		for i, v := range cmd[2:] {
 			members[i] = v
@@ -305,6 +318,7 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 			return nil, fmt.Errorf("ERR wrong number of arguments for '%s' command", cmd[0])
 		}
 		// 将[]string转换为[]interface{}
+		// Convert []string to []interface{}
 		members := make([]interface{}, len(cmd)-2)
 		for i, v := range cmd[2:] {
 			members[i] = v
@@ -320,6 +334,7 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 			return nil, fmt.Errorf("ERR wrong number of arguments for '%s' command", cmd[0])
 		}
 		// 将[]string转换为[]interface{}
+		// Convert []string to []interface{}
 		members := make([]interface{}, len(cmd)-2)
 		for i, v := range cmd[2:] {
 			members[i] = v
@@ -359,6 +374,7 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 			return nil, fmt.Errorf("ERR wrong number of arguments for '%s' command", cmd[0])
 		}
 		// 将[]string转换为[]interface{}
+		// Convert []string to []interface{}
 		members := make([]interface{}, len(cmd)-2)
 		for i, v := range cmd[2:] {
 			members[i] = v
@@ -415,12 +431,14 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 				return nil, fmt.Errorf("ERR wrong number of arguments for 'config get' command")
 			}
 			// 返回一个空的配置列表
+			// Return an empty config list
 			result = []interface{}{}
 		case "set":
 			if len(cmd) < 4 {
 				return nil, fmt.Errorf("ERR wrong number of arguments for 'config set' command")
 			}
 			// 假装设置成功
+			// Pretend to set successfully
 			result = "OK"
 		default:
 			return nil, fmt.Errorf("ERR unknown subcommand or wrong number of arguments for '%s'. Try CONFIG HELP", cmd[1])
@@ -481,6 +499,7 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 		switch strings.ToLower(cmd[1]) {
 		case "list":
 			// 返回空模块列表
+			// Return empty module list
 			result = []interface{}{}
 		case "load":
 			result = "OK"
@@ -493,6 +512,7 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 			return nil, fmt.Errorf("ERR wrong number of arguments for 'select' command")
 		}
 		// 检查数据库索引是否为数字
+		// Check if the database index is a number
 		db, err := strconv.Atoi(cmd[1])
 		if err != nil {
 			return nil, fmt.Errorf("ERR invalid DB index")
@@ -501,6 +521,7 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 			return nil, fmt.Errorf("ERR DB index is out of range")
 		}
 		// 切换数据库
+		// Switch database
 		if s.client != nil {
 			err = s.client.Do(ctx, "SELECT", db).Err()
 		} else {
@@ -524,6 +545,7 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 
 func readCommand(reader *bufio.Reader) ([]string, error) {
 	// 读取第一个字节
+	// Read the first byte
 	firstByte, err := reader.ReadByte()
 	if err != nil {
 		return nil, err
@@ -532,29 +554,35 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 	switch firstByte {
 	case '*':
 		// 读取数组长度
+		// Read array length
 		length, err := readInteger(reader)
 		if err != nil {
 			return nil, err
 		}
 
 		// 读取数组元素
+		// Read array elements
 		command := make([]string, length)
 		for i := 0; i < length; i++ {
 			// 读取 $
+			// Read $
 			if b, err := reader.ReadByte(); err != nil || b != '$' {
 				return nil, fmt.Errorf("protocol error: expected '$', got '%c'", b)
 			}
 
 			// 读取字符串长度
+			// Read string length
 			strLen, err := readInteger(reader)
 			if err != nil {
 				return nil, err
 			}
 
 			// 读取字符串内容
+			// Read string content
 			str := make([]byte, strLen)
 
 			// 使用ReadFull确保完整读取所有字节
+			// Use ReadFull to ensure all bytes are read completely
 			totalRead := 0
 			for totalRead < strLen {
 				n, err := reader.Read(str[totalRead:])
@@ -568,6 +596,7 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 			}
 
 			// 读取 \r\n
+			// Read \r\n
 			if _, err := reader.ReadBytes('\n'); err != nil {
 				return nil, err
 			}
@@ -598,6 +627,7 @@ func formatResponse(result interface{}) []byte {
 		return []byte(fmt.Sprintf("-ERR %s\r\n", v.Error()))
 	case bool:
 		// 布尔值转换为整数
+		// Convert boolean to integer
 		if v {
 			return []byte(":1\r\n")
 		}
@@ -608,6 +638,7 @@ func formatResponse(result interface{}) []byte {
 		return []byte(fmt.Sprintf(":%v\r\n", v))
 	case []string:
 		// 处理字符串数组
+		// Handle string array
 		var buffer bytes.Buffer
 		buffer.WriteString(fmt.Sprintf("*%d\r\n", len(v)))
 		for _, item := range v {
@@ -616,6 +647,7 @@ func formatResponse(result interface{}) []byte {
 		return buffer.Bytes()
 	case []interface{}:
 		// 处理接口数组
+		// Handle interface array
 		var buffer bytes.Buffer
 		buffer.WriteString(fmt.Sprintf("*%d\r\n", len(v)))
 		for _, item := range v {
@@ -625,6 +657,7 @@ func formatResponse(result interface{}) []byte {
 		return buffer.Bytes()
 	default:
 		// 默认情况，尝试转换为字符串
+		// Default case, try to convert to string
 		return []byte(fmt.Sprintf("+%v\r\n", v))
 	}
 }
