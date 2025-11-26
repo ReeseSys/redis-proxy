@@ -141,6 +141,42 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 	case "QUIT":
 		return []byte("+OK\r\n"), nil
 
+	case "HELLO":
+		// HELLO [protover [AUTH username password] [SETNAME clientname]]
+		// Support Redis HELLO command for protocol negotiation
+		protover := 2 // Default to RESP2
+		if len(cmd) > 1 {
+			if pv, err := strconv.Atoi(cmd[1]); err == nil && (pv == 2 || pv == 3) {
+				protover = pv
+			}
+		}
+
+		// Build response based on protocol version
+		if protover == 3 {
+			// RESP3 format (map type)
+			resp := []interface{}{
+				"server", "redis",
+				"version", "6.0.0",
+				"proto", int64(3),
+				"id", int64(1),
+				"mode", "standalone",
+				"role", "master",
+				"modules", []interface{}{},
+			}
+			result = resp
+		} else {
+			// RESP2 format (array)
+			result = []interface{}{
+				"server", "redis",
+				"version", "6.0.0",
+				"proto", int64(2),
+				"id", int64(1),
+				"mode", "standalone",
+				"role", "master",
+				"modules", []interface{}{},
+			}
+		}
+
 	case "GET":
 		if len(cmd) < 2 {
 			return nil, fmt.Errorf("ERR wrong number of arguments for '%s' command", cmd[0])
@@ -658,6 +694,76 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 			"# Memory\r\n" +
 			"used_memory_human:1.00M\r\n"
 		result = info
+
+	case "CLIENT":
+		if len(cmd) < 2 {
+			return nil, fmt.Errorf("ERR wrong number of arguments for 'client' command")
+		}
+		subcommand := strings.ToUpper(cmd[1])
+		switch subcommand {
+		case "SETNAME":
+			if len(cmd) != 3 {
+				return nil, fmt.Errorf("ERR wrong number of arguments for 'client setname' command")
+			}
+			// In a full implementation, would store client name
+			// For now, just return OK
+			result = "OK"
+		case "GETNAME":
+			if len(cmd) != 2 {
+				return nil, fmt.Errorf("ERR wrong number of arguments for 'client getname' command")
+			}
+			// Return nil if no name is set
+			result = nil
+		case "ID":
+			if len(cmd) != 2 {
+				return nil, fmt.Errorf("ERR wrong number of arguments for 'client id' command")
+			}
+			// Return a client ID
+			result = int64(1)
+		case "LIST":
+			if len(cmd) > 3 {
+				return nil, fmt.Errorf("ERR syntax error")
+			}
+			// Return a simple client list
+			// Format: id=1 addr=127.0.0.1:12345 name= age=0 idle=0 flags=N
+			clientInfo := "id=1 addr=127.0.0.1:6379 name= age=0 idle=0 flags=N db=0 sub=0 psub=0 multi=-1 qbuf=0 qbuf-free=0 obl=0 oll=0 omem=0 events=r cmd=client"
+			result = clientInfo
+		case "KILL":
+			if len(cmd) < 3 {
+				return nil, fmt.Errorf("ERR wrong number of arguments for 'client kill' command")
+			}
+			// Return OK - in a real implementation would kill the connection
+			result = "OK"
+		case "PAUSE":
+			if len(cmd) < 3 {
+				return nil, fmt.Errorf("ERR wrong number of arguments for 'client pause' command")
+			}
+			// Return OK
+			result = "OK"
+		case "REPLY":
+			if len(cmd) != 3 {
+				return nil, fmt.Errorf("ERR wrong number of arguments for 'client reply' command")
+			}
+			mode := strings.ToUpper(cmd[2])
+			if mode != "ON" && mode != "OFF" && mode != "SKIP" {
+				return nil, fmt.Errorf("ERR syntax error")
+			}
+			result = "OK"
+		case "SETINFO":
+			if len(cmd) != 4 {
+				return nil, fmt.Errorf("ERR wrong number of arguments for 'client setinfo' command")
+			}
+			// Redis 7.2+ command for setting client library name/version
+			result = "OK"
+		case "GETINFO":
+			if len(cmd) != 2 {
+				return nil, fmt.Errorf("ERR wrong number of arguments for 'client getinfo' command")
+			}
+			// Return client info as array
+			result = []interface{}{}
+		default:
+			return nil, fmt.Errorf("ERR unknown subcommand '%s'. Try CLIENT HELP", cmd[1])
+		}
 
 	case "CONFIG", "config":
 		if len(cmd) < 2 {

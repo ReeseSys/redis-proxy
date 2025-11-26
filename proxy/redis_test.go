@@ -365,7 +365,141 @@ func TestXAckCommand(t *testing.T) {
 	})
 }
 
+func TestHelloCommand(t *testing.T) {
+	server := &Server{
+		client: nil,
+	}
 
+	// Test case 1: HELLO with default protocol (RESP2)
+	t.Run("HELLO with default protocol", func(t *testing.T) {
+		cmd := []string{"HELLO"}
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		expected := "*14\r\n$6\r\nserver\r\n$5\r\nredis\r\n$7\r\nversion\r\n$5\r\n6.0.0\r\n$5\r\nproto\r\n:2\r\n$2\r\nid\r\n:1\r\n$4\r\nmode\r\n$10\r\nstandalone\r\n$4\r\nrole\r\n$6\r\nmaster\r\n$7\r\nmodules\r\n*0\r\n"
+		assert.Equal(t, expected, string(response))
+	})
+
+	// Test case 2: HELLO with RESP2
+	t.Run("HELLO with RESP2", func(t *testing.T) {
+		cmd := []string{"HELLO", "2"}
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		expected := "*14\r\n$6\r\nserver\r\n$5\r\nredis\r\n$7\r\nversion\r\n$5\r\n6.0.0\r\n$5\r\nproto\r\n:2\r\n$2\r\nid\r\n:1\r\n$4\r\nmode\r\n$10\r\nstandalone\r\n$4\r\nrole\r\n$6\r\nmaster\r\n$7\r\nmodules\r\n*0\r\n"
+		assert.Equal(t, expected, string(response))
+	})
+
+	// Test case 3: HELLO with RESP3
+	t.Run("HELLO with RESP3", func(t *testing.T) {
+		cmd := []string{"HELLO", "3"}
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		expected := "*14\r\n$6\r\nserver\r\n$5\r\nredis\r\n$7\r\nversion\r\n$5\r\n6.0.0\r\n$5\r\nproto\r\n:3\r\n$2\r\nid\r\n:1\r\n$4\r\nmode\r\n$10\r\nstandalone\r\n$4\r\nrole\r\n$6\r\nmaster\r\n$7\r\nmodules\r\n*0\r\n"
+		assert.Equal(t, expected, string(response))
+	})
+}
+
+func TestClientCommand(t *testing.T) {
+	server := &Server{
+		client: nil,
+	}
+
+	// Test case 1: CLIENT SETNAME
+	t.Run("CLIENT SETNAME", func(t *testing.T) {
+		cmd := []string{"CLIENT", "SETNAME", "myapp"}
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		assert.Equal(t, "+OK\r\n", string(response))
+	})
+
+	// Test case 2: CLIENT GETNAME
+	t.Run("CLIENT GETNAME", func(t *testing.T) {
+		cmd := []string{"CLIENT", "GETNAME"}
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		assert.Equal(t, "$-1\r\n", string(response))
+	})
+
+	// Test case 3: CLIENT ID
+	t.Run("CLIENT ID", func(t *testing.T) {
+		cmd := []string{"CLIENT", "ID"}
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		assert.Equal(t, ":1\r\n", string(response))
+	})
+
+	// Test case 4: CLIENT LIST
+	t.Run("CLIENT LIST", func(t *testing.T) {
+		cmd := []string{"CLIENT", "LIST"}
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		expected := "$136\r\nid=1 addr=127.0.0.1:6379 name= age=0 idle=0 flags=N db=0 sub=0 psub=0 multi=-1 qbuf=0 qbuf-free=0 obl=0 oll=0 omem=0 events=r cmd=client\r\n"
+		assert.Equal(t, expected, string(response))
+	})
+
+	// Test case 5: CLIENT KILL
+	t.Run("CLIENT KILL", func(t *testing.T) {
+		cmd := []string{"CLIENT", "KILL", "127.0.0.1:6379"}
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		assert.Equal(t, "+OK\r\n", string(response))
+	})
+
+	// Test case 6: CLIENT PAUSE
+	t.Run("CLIENT PAUSE", func(t *testing.T) {
+		cmd := []string{"CLIENT", "PAUSE", "1000"}
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		assert.Equal(t, "+OK\r\n", string(response))
+	})
+
+	// Test case 7: CLIENT REPLY ON
+	t.Run("CLIENT REPLY ON", func(t *testing.T) {
+		cmd := []string{"CLIENT", "REPLY", "ON"}
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		assert.Equal(t, "+OK\r\n", string(response))
+	})
+
+	// Test case 8: CLIENT REPLY with invalid mode
+	t.Run("CLIENT REPLY with invalid mode", func(t *testing.T) {
+		cmd := []string{"CLIENT", "REPLY", "INVALID"}
+		_, err := server.handleCommand(cmd)
+		assert.Error(t, err)
+		assert.Equal(t, "ERR syntax error", err.Error())
+	})
+
+	// Test case 9: CLIENT SETINFO
+	t.Run("CLIENT SETINFO", func(t *testing.T) {
+		cmd := []string{"CLIENT", "SETINFO", "lib-name", "mylib"}
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		assert.Equal(t, "+OK\r\n", string(response))
+	})
+
+	// Test case 10: CLIENT with unknown subcommand
+	t.Run("CLIENT with unknown subcommand", func(t *testing.T) {
+		cmd := []string{"CLIENT", "UNKNOWN"}
+		_, err := server.handleCommand(cmd)
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "ERR unknown subcommand")
+	})
+
+	// Test case 11: CLIENT with no subcommand
+	t.Run("CLIENT with no subcommand", func(t *testing.T) {
+		cmd := []string{"CLIENT"}
+		_, err := server.handleCommand(cmd)
+		assert.Error(t, err)
+		assert.Equal(t, "ERR wrong number of arguments for 'client' command", err.Error())
+	})
+
+	// Test case 12: CLIENT SETNAME with wrong arguments
+	t.Run("CLIENT SETNAME with wrong arguments", func(t *testing.T) {
+		cmd := []string{"CLIENT", "SETNAME"}
+		_, err := server.handleCommand(cmd)
+		assert.Error(t, err)
+		assert.Equal(t, "ERR wrong number of arguments for 'client setname' command", err.Error())
+	})
+}
 
 
 
