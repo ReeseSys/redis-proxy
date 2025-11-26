@@ -1,0 +1,373 @@
+package proxy
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/go-redis/redismock/v9"
+	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/assert"
+)
+
+func TestPSetExCommand(t *testing.T) {
+	db, mock := redismock.NewClientMock()
+
+	server := &Server{
+		client: db,
+	}
+
+	// Test case 1: Successful PSETEX
+	t.Run("Successful PSETEX", func(t *testing.T) {
+		cmd := []string{"PSETEX", "mykey", "1000", "myvalue"}
+		mock.ExpectSet("mykey", "myvalue", 1000*time.Millisecond).SetVal("OK")
+
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		assert.Equal(t, "+OK\r\n", string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Test case 2: PSETEX with wrong number of arguments
+	t.Run("PSETEX with wrong number of arguments", func(t *testing.T) {
+		cmd := []string{"PSETEX", "mykey", "1000"}
+		_, err := server.handleCommand(cmd)
+		assert.Error(t, err)
+		assert.Equal(t, "ERR wrong number of arguments for 'PSETEX' command", err.Error())
+	})
+
+	// Test case 3: PSETEX with invalid expiration
+	t.Run("PSETEX with invalid expiration", func(t *testing.T) {
+		cmd := []string{"PSETEX", "mykey", "not-a-number", "myvalue"}
+		_, err := server.handleCommand(cmd)
+		assert.Error(t, err)
+		assert.Equal(t, "ERR value is not an integer or out of range", err.Error())
+	})
+
+	// Test case 4: Redis error
+	t.Run("Redis error", func(t *testing.T) {
+		cmd := []string{"PSETEX", "mykey", "1000", "myvalue"}
+		mock.ExpectSet("mykey", "myvalue", 1000*time.Millisecond).SetErr(fmt.Errorf("redis error"))
+
+		_, err := server.handleCommand(cmd)
+		assert.Error(t, err)
+		assert.Equal(t, "redis error", err.Error())
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+func TestMGetCommand(t *testing.T) {
+	db, mock := redismock.NewClientMock()
+
+	server := &Server{
+		client: db,
+	}
+
+	// Test case 1: Successful MGET
+	t.Run("Successful MGET", func(t *testing.T) {
+		cmd := []string{"MGET", "key1", "key2"}
+		mock.ExpectMGet("key1", "key2").SetVal([]interface{}{"value1", "value2"})
+
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		assert.Equal(t, "*2\r\n$6\r\nvalue1\r\n$6\r\nvalue2\r\n", string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Test case 2: MGET with one key not found
+	t.Run("MGET with one key not found", func(t *testing.T) {
+		cmd := []string{"MGET", "key1", "nonexistentkey"}
+		mock.ExpectMGet("key1", "nonexistentkey").SetVal([]interface{}{"value1", nil})
+
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		assert.Equal(t, "*2\r\n$6\r\nvalue1\r\n$-1\r\n", string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Test case 3: MGET with wrong number of arguments
+	t.Run("MGET with wrong number of arguments", func(t *testing.T) {
+		cmd := []string{"MGET"}
+		_, err := server.handleCommand(cmd)
+		assert.Error(t, err)
+		assert.Equal(t, "ERR wrong number of arguments for 'MGET' command", err.Error())
+	})
+}
+
+func TestXAddCommand(t *testing.T) {
+	db, mock := redismock.NewClientMock()
+
+	server := &Server{
+		client: db,
+	}
+
+	// Test case 1: Successful XADD
+	t.Run("Successful XADD", func(t *testing.T) {
+		cmd := []string{"XADD", "mystream", "*", "field1", "value1"}
+		args := &redis.XAddArgs{
+			Stream: "mystream",
+			ID:     "*",
+			Values: map[string]interface{}{"field1": "value1"},
+		}
+		mock.ExpectXAdd(args).SetVal("1526985054083-0")
+
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		assert.Equal(t, "$15\r\n1526985054083-0\r\n", string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Test case 2: XADD with wrong number of arguments
+	t.Run("XADD with wrong number of arguments", func(t *testing.T) {
+		cmd := []string{"XADD", "mystream", "*", "field1"}
+		_, err := server.handleCommand(cmd)
+		assert.Error(t, err)
+		assert.Equal(t, "ERR wrong number of arguments for 'xadd' command", err.Error())
+	})
+
+	// Test case 3: Successful XADD with MAXLEN
+	t.Run("Successful XADD with MAXLEN", func(t *testing.T) {
+		cmd := []string{"XADD", "mystream", "MAXLEN", "1000", "*", "field1", "value1"}
+		args := &redis.XAddArgs{
+			Stream: "mystream",
+			MaxLen: 1000,
+			ID:     "*",
+			Values: map[string]interface{}{"field1": "value1"},
+		}
+		mock.ExpectXAdd(args).SetVal("1526985054083-0")
+
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		assert.Equal(t, "$15\r\n1526985054083-0\r\n", string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+func TestXReadCommand(t *testing.T) {
+	db, mock := redismock.NewClientMock()
+
+	server := &Server{
+		client: db,
+	}
+
+	// Test case 1: Successful XREAD
+	t.Run("Successful XREAD", func(t *testing.T) {
+		cmd := []string{"XREAD", "STREAMS", "mystream", "0-0"}
+		mock.ExpectXRead(&redis.XReadArgs{
+			Streams: []string{"mystream", "0-0"},
+		}).SetVal([]redis.XStream{
+			{
+				Stream: "mystream",
+				Messages: []redis.XMessage{
+					{
+						ID:     "1526985054083-0",
+						Values: map[string]interface{}{"field1": "value1"},
+					},
+				},
+			},
+		})
+
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		expectedResponse := "*1\r\n*2\r\n$8\r\nmystream\r\n*1\r\n*2\r\n$15\r\n1526985054083-0\r\n*2\r\n$6\r\nfield1\r\n$6\r\nvalue1\r\n"
+		assert.Equal(t, expectedResponse, string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Test case 2: XREAD with wrong number of arguments
+	t.Run("XREAD with wrong number of arguments", func(t *testing.T) {
+		cmd := []string{"XREAD", "STREAMS", "mystream"}
+		_, err := server.handleCommand(cmd)
+		assert.Error(t, err)
+		assert.Equal(t, "ERR wrong number of arguments for 'xread' command", err.Error())
+	})
+
+	// Test case 3: XREAD without STREAMS keyword
+	t.Run("XREAD without STREAMS keyword", func(t *testing.T) {
+		cmd := []string{"XREAD", "mystream", "0-0"}
+		_, err := server.handleCommand(cmd)
+		assert.Error(t, err)
+		assert.Equal(t, "ERR wrong number of arguments for 'xread' command", err.Error())
+	})
+
+	// Test case 4: Successful XREAD with COUNT and BLOCK
+	t.Run("Successful XREAD with COUNT and BLOCK", func(t *testing.T) {
+		cmd := []string{"XREAD", "COUNT", "1", "BLOCK", "5000", "STREAMS", "mystream", "0-0"}
+		mock.ExpectXRead(&redis.XReadArgs{
+			Streams: []string{"mystream", "0-0"},
+			Count:   1,
+			Block:   5000 * time.Millisecond,
+		}).SetVal([]redis.XStream{
+			{
+				Stream: "mystream",
+				Messages: []redis.XMessage{
+					{
+						ID:     "1526985054083-0",
+						Values: map[string]interface{}{"field1": "value1"},
+					},
+				},
+			},
+		})
+
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		expectedResponse := "*1\r\n*2\r\n$8\r\nmystream\r\n*1\r\n*2\r\n$15\r\n1526985054083-0\r\n*2\r\n$6\r\nfield1\r\n$6\r\nvalue1\r\n"
+		assert.Equal(t, expectedResponse, string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+func TestXGroupCommand(t *testing.T) {
+	db, mock := redismock.NewClientMock()
+
+	server := &Server{
+		client: db,
+	}
+
+	// Test case 1: Successful XGROUP CREATE
+	t.Run("Successful XGROUP CREATE", func(t *testing.T) {
+		cmd := []string{"XGROUP", "CREATE", "mystream", "mygroup", "$"}
+		mock.ExpectXGroupCreate("mystream", "mygroup", "$").SetVal("OK")
+
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		assert.Equal(t, "+OK\r\n", string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Test case 2: XGROUP with unknown subcommand
+	t.Run("XGROUP with unknown subcommand", func(t *testing.T) {
+		cmd := []string{"XGROUP", "UNKNOWN", "mystream", "mygroup"}
+		_, err := server.handleCommand(cmd)
+		assert.Error(t, err)
+		assert.Equal(t, "ERR unknown subcommand for XGROUP", err.Error())
+	})
+
+	// Test case 3: XGROUP CREATE with wrong number of arguments
+	t.Run("XGROUP CREATE with wrong number of arguments", func(t *testing.T) {
+		cmd := []string{"XGROUP", "CREATE", "mystream", "mygroup"}
+		_, err := server.handleCommand(cmd)
+		assert.Error(t, err)
+		assert.Equal(t, "ERR wrong number of arguments for 'xgroup create' command", err.Error())
+	})
+
+	// Test case 4: Successful XGROUP SETID
+	t.Run("Successful XGROUP SETID", func(t *testing.T) {
+		cmd := []string{"XGROUP", "SETID", "mystream", "mygroup", "$"}
+		mock.ExpectXGroupSetID("mystream", "mygroup", "$").SetVal("OK")
+
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		assert.Equal(t, "+OK\r\n", string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Test case 5: Successful XGROUP DESTROY
+	t.Run("Successful XGROUP DESTROY", func(t *testing.T) {
+		cmd := []string{"XGROUP", "DESTROY", "mystream", "mygroup"}
+		mock.ExpectXGroupDestroy("mystream", "mygroup").SetVal(1)
+
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		assert.Equal(t, ":1\r\n", string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Test case 6: Successful XGROUP CREATECONSUMER
+	t.Run("Successful XGROUP CREATECONSUMER", func(t *testing.T) {
+		cmd := []string{"XGROUP", "CREATECONSUMER", "mystream", "mygroup", "myconsumer"}
+		mock.ExpectXGroupCreateConsumer("mystream", "mygroup", "myconsumer").SetVal(1)
+
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		assert.Equal(t, ":1\r\n", string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Test case 7: Successful XGROUP DELCONSUMER
+	t.Run("Successful XGROUP DELCONSUMER", func(t *testing.T) {
+		cmd := []string{"XGROUP", "DELCONSUMER", "mystream", "mygroup", "myconsumer"}
+		mock.ExpectXGroupDelConsumer("mystream", "mygroup", "myconsumer").SetVal(1)
+
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		assert.Equal(t, ":1\r\n", string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+func TestXReadGroupCommand(t *testing.T) {
+	db, mock := redismock.NewClientMock()
+
+	server := &Server{
+		client: db,
+	}
+
+	// Test case 1: Successful XREADGROUP
+	t.Run("Successful XREADGROUP", func(t *testing.T) {
+		cmd := []string{"XREADGROUP", "GROUP", "mygroup", "myconsumer", "STREAMS", "mystream", ">"}
+		mock.ExpectXReadGroup(&redis.XReadGroupArgs{
+			Group:    "mygroup",
+			Consumer: "myconsumer",
+			Streams:  []string{"mystream", ">"},
+		}).SetVal([]redis.XStream{
+			{
+				Stream: "mystream",
+				Messages: []redis.XMessage{
+					{
+						ID:     "1526985054083-0",
+						Values: map[string]interface{}{"field1": "value1"},
+					},
+				},
+			},
+		})
+
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		expectedResponse := "*1\r\n*2\r\n$8\r\nmystream\r\n*1\r\n*2\r\n$15\r\n1526985054083-0\r\n*2\r\n$6\r\nfield1\r\n$6\r\nvalue1\r\n"
+		assert.Equal(t, expectedResponse, string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Test case 2: XREADGROUP with wrong number of arguments
+	t.Run("XREADGROUP with wrong number of arguments", func(t *testing.T) {
+		cmd := []string{"XREADGROUP", "GROUP", "mygroup", "myconsumer", "STREAMS"}
+		_, err := server.handleCommand(cmd)
+		assert.Error(t, err)
+		assert.Equal(t, "ERR wrong number of arguments for 'xreadgroup' command", err.Error())
+	})
+}
+
+func TestXAckCommand(t *testing.T) {
+	db, mock := redismock.NewClientMock()
+
+	server := &Server{
+		client: db,
+	}
+
+	// Test case 1: Successful XACK
+	t.Run("Successful XACK", func(t *testing.T) {
+		cmd := []string{"XACK", "mystream", "mygroup", "1526985054083-0"}
+		mock.ExpectXAck("mystream", "mygroup", "1526985054083-0").SetVal(1)
+
+		response, err := server.handleCommand(cmd)
+		assert.NoError(t, err)
+		assert.Equal(t, ":1\r\n", string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Test case 2: XACK with wrong number of arguments
+	t.Run("XACK with wrong number of arguments", func(t *testing.T) {
+		cmd := []string{"XACK", "mystream", "mygroup"}
+		_, err := server.handleCommand(cmd)
+		assert.Error(t, err)
+		assert.Equal(t, "ERR wrong number of arguments for 'xack' command", err.Error())
+	})
+}
+
+
+
+
+
+
+

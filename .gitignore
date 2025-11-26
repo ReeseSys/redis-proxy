@@ -47,4 +47,6 @@ temp/
 dist/
 build/
 bin/
+*.dev
+*.sh
 

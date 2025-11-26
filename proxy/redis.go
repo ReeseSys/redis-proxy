@@ -151,6 +151,32 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 			result, err = s.clusterClient.Get(ctx, cmd[1]).Result()
 		}
 
+	case "MGET":
+		if len(cmd) < 2 {
+			return nil, fmt.Errorf("ERR wrong number of arguments for '%s' command", cmd[0])
+		}
+		if s.client != nil {
+			result, err = s.client.MGet(ctx, cmd[1:]...).Result()
+		} else {
+			result, err = s.clusterClient.MGet(ctx, cmd[1:]...).Result()
+		}
+
+	case "PSETEX":
+		if len(cmd) < 4 {
+			return nil, fmt.Errorf("ERR wrong number of arguments for '%s' command", cmd[0])
+		}
+		// 解析过期时间（毫秒）
+		// Parse expiration time (milliseconds)
+		milliseconds, parseErr := strconv.ParseInt(cmd[2], 10, 64)
+		if parseErr != nil {
+			return nil, fmt.Errorf("ERR value is not an integer or out of range")
+		}
+		if s.client != nil {
+			result, err = s.client.Set(ctx, cmd[1], cmd[3], time.Duration(milliseconds)*time.Millisecond).Result()
+		} else {
+			result, err = s.clusterClient.Set(ctx, cmd[1], cmd[3], time.Duration(milliseconds)*time.Millisecond).Result()
+		}
+
 	case "SET":
 		if len(cmd) < 3 {
 			return nil, fmt.Errorf("ERR wrong number of arguments for '%s' command", cmd[0])
@@ -403,6 +429,218 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 			result, err = s.clusterClient.ZRange(ctx, cmd[1], start, stop).Result()
 		}
 
+	case "XADD":
+		if len(cmd) < 5 || len(cmd)%2 != 1 {
+			if len(cmd) != 7 || strings.ToUpper(cmd[2]) != "MAXLEN" {
+				return nil, fmt.Errorf("ERR wrong number of arguments for 'xadd' command")
+			}
+		}
+
+		args := &redis.XAddArgs{
+			Stream: cmd[1],
+		}
+
+		var valuesOffset int
+		if strings.ToUpper(cmd[2]) == "MAXLEN" {
+			maxlen, err := strconv.ParseInt(cmd[3], 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("ERR value is not an integer or out of range")
+			}
+			args.MaxLen = maxlen
+			args.ID = cmd[4]
+			valuesOffset = 5
+		} else {
+			args.ID = cmd[2]
+			valuesOffset = 3
+		}
+
+		values := make(map[string]interface{})
+		for i := valuesOffset; i < len(cmd); i += 2 {
+			values[cmd[i]] = cmd[i+1]
+		}
+		args.Values = values
+
+		if s.client != nil {
+			result, err = s.client.XAdd(ctx, args).Result()
+		} else {
+			result, err = s.clusterClient.XAdd(ctx, args).Result()
+		}
+
+	case "XREAD":
+		args := &redis.XReadArgs{}
+		var streamsNext bool
+		for i := 1; i < len(cmd); i++ {
+			switch strings.ToUpper(cmd[i]) {
+			case "COUNT":
+				if i+1 >= len(cmd) {
+					return nil, fmt.Errorf("ERR syntax error in XREAD command")
+				}
+				count, err := strconv.ParseInt(cmd[i+1], 10, 64)
+				if err != nil {
+					return nil, fmt.Errorf("ERR value is not an integer or out of range")
+				}
+				args.Count = count
+				i++
+			case "BLOCK":
+				if i+1 >= len(cmd) {
+					return nil, fmt.Errorf("ERR syntax error in XREAD command")
+				}
+				block, err := strconv.ParseInt(cmd[i+1], 10, 64)
+				if err != nil {
+					return nil, fmt.Errorf("ERR value is not an integer or out of range")
+				}
+				args.Block = time.Duration(block) * time.Millisecond
+				i++
+			case "STREAMS":
+				streamsNext = true
+			default:
+				if streamsNext {
+					args.Streams = append(args.Streams, cmd[i])
+				}
+			}
+		}
+
+		if len(args.Streams) == 0 || len(args.Streams)%2 != 0 {
+			return nil, fmt.Errorf("ERR wrong number of arguments for 'xread' command")
+		}
+
+		if s.client != nil {
+			result, err = s.client.XRead(ctx, args).Result()
+		} else {
+			result, err = s.clusterClient.XRead(ctx, args).Result()
+		}
+	case "XGROUP":
+		if len(cmd) < 4 {
+			return nil, fmt.Errorf("ERR wrong number of arguments for 'xgroup' command")
+		}
+		subcommand := strings.ToUpper(cmd[1])
+		switch subcommand {
+		case "CREATE":
+			if len(cmd) != 5 {
+				return nil, fmt.Errorf("ERR wrong number of arguments for 'xgroup create' command")
+			}
+			key, group, start := cmd[2], cmd[3], cmd[4]
+			if s.client != nil {
+				result, err = s.client.XGroupCreate(ctx, key, group, start).Result()
+			} else {
+				result, err = s.clusterClient.XGroupCreate(ctx, key, group, start).Result()
+			}
+		case "SETID":
+			if len(cmd) != 5 {
+				return nil, fmt.Errorf("ERR wrong number of arguments for 'xgroup setid' command")
+			}
+			key, group, start := cmd[2], cmd[3], cmd[4]
+			if s.client != nil {
+				result, err = s.client.XGroupSetID(ctx, key, group, start).Result()
+			} else {
+				result, err = s.clusterClient.XGroupSetID(ctx, key, group, start).Result()
+			}
+		case "DESTROY":
+			if len(cmd) != 4 {
+				return nil, fmt.Errorf("ERR wrong number of arguments for 'xgroup destroy' command")
+			}
+			key, group := cmd[2], cmd[3]
+			if s.client != nil {
+				result, err = s.client.XGroupDestroy(ctx, key, group).Result()
+			} else {
+				result, err = s.clusterClient.XGroupDestroy(ctx, key, group).Result()
+			}
+		case "CREATECONSUMER":
+			if len(cmd) != 5 {
+				return nil, fmt.Errorf("ERR wrong number of arguments for 'xgroup createconsumer' command")
+			}
+			key, group, consumer := cmd[2], cmd[3], cmd[4]
+			if s.client != nil {
+				result, err = s.client.XGroupCreateConsumer(ctx, key, group, consumer).Result()
+			} else {
+				result, err = s.clusterClient.XGroupCreateConsumer(ctx, key, group, consumer).Result()
+			}
+		case "DELCONSUMER":
+			if len(cmd) != 5 {
+				return nil, fmt.Errorf("ERR wrong number of arguments for 'xgroup delconsumer' command")
+			}
+			key, group, consumer := cmd[2], cmd[3], cmd[4]
+			if s.client != nil {
+				result, err = s.client.XGroupDelConsumer(ctx, key, group, consumer).Result()
+			} else {
+				result, err = s.clusterClient.XGroupDelConsumer(ctx, key, group, consumer).Result()
+			}
+		default:
+			return nil, fmt.Errorf("ERR unknown subcommand for XGROUP")
+		}
+
+	case "XREADGROUP":
+		// Note: COUNT, BLOCK, and NOACK arguments are not supported yet.
+		if len(cmd) < 6 {
+			return nil, fmt.Errorf("ERR wrong number of arguments for 'xreadgroup' command")
+		}
+		groupCmdIndex := -1
+		for i, token := range cmd {
+			if strings.ToUpper(token) == "GROUP" {
+				groupCmdIndex = i
+				break
+			}
+		}
+
+		if groupCmdIndex == -1 || groupCmdIndex+2 >= len(cmd) {
+			return nil, fmt.Errorf("ERR syntax error in XREADGROUP command")
+		}
+
+		group := cmd[groupCmdIndex+1]
+		consumer := cmd[groupCmdIndex+2]
+
+		streamsCmdIndex := -1
+		for i, token := range cmd {
+			if strings.ToUpper(token) == "STREAMS" {
+				streamsCmdIndex = i
+				break
+			}
+		}
+
+		if streamsCmdIndex == -1 {
+			return nil, fmt.Errorf("ERR syntax error in XREADGROUP command")
+		}
+
+		streams := cmd[streamsCmdIndex+1:]
+		if len(streams) == 0 || len(streams)%2 != 0 {
+			return nil, fmt.Errorf("ERR wrong number of arguments for 'xreadgroup' command")
+		}
+
+		streamNames := streams[:len(streams)/2]
+		streamIDs := streams[len(streams)/2:]
+
+		streamsAndIDs := make([]string, len(streams))
+		for i := 0; i < len(streamNames); i++ {
+			streamsAndIDs[i] = streamNames[i]
+			streamsAndIDs[i+len(streamNames)] = streamIDs[i]
+		}
+
+		if s.client != nil {
+			result, err = s.client.XReadGroup(ctx, &redis.XReadGroupArgs{
+				Group:    group,
+				Consumer: consumer,
+				Streams:  streamsAndIDs,
+			}).Result()
+		} else {
+			result, err = s.clusterClient.XReadGroup(ctx, &redis.XReadGroupArgs{
+				Group:    group,
+				Consumer: consumer,
+				Streams:  streamsAndIDs,
+			}).Result()
+		}
+
+	case "XACK":
+		if len(cmd) < 4 {
+			return nil, fmt.Errorf("ERR wrong number of arguments for 'xack' command")
+		}
+		key, group := cmd[1], cmd[2]
+		ids := cmd[3:]
+		if s.client != nil {
+			result, err = s.client.XAck(ctx, key, group, ids...).Result()
+		} else {
+			result, err = s.clusterClient.XAck(ctx, key, group, ids...).Result()
+		}
+
 	case "CLUSTER":
 		if s.client != nil {
 			result, err = s.client.ClusterInfo(ctx).Result()
@@ -622,6 +860,9 @@ func formatResponse(result interface{}) []byte {
 	case nil:
 		return []byte("$-1\r\n")
 	case string:
+		if v == "OK" {
+			return []byte("+OK\r\n")
+		}
 		return []byte(fmt.Sprintf("$%d\r\n%s\r\n", len(v), v))
 	case error:
 		return []byte(fmt.Sprintf("-ERR %s\r\n", v.Error()))
@@ -653,6 +894,23 @@ func formatResponse(result interface{}) []byte {
 		for _, item := range v {
 			itemBytes := formatResponse(item)
 			buffer.Write(itemBytes)
+		}
+		return buffer.Bytes()
+	case []redis.XStream:
+		var buffer bytes.Buffer
+		buffer.WriteString(fmt.Sprintf("*%d\r\n", len(v)))
+		for _, stream := range v {
+			buffer.WriteString(fmt.Sprintf("*2\r\n$%d\r\n%s\r\n", len(stream.Stream), stream.Stream))
+			buffer.WriteString(fmt.Sprintf("*%d\r\n", len(stream.Messages)))
+			for _, msg := range stream.Messages {
+				buffer.WriteString(fmt.Sprintf("*2\r\n$%d\r\n%s\r\n", len(msg.ID), msg.ID))
+				buffer.WriteString(fmt.Sprintf("*%d\r\n", len(msg.Values)*2))
+				for key, val := range msg.Values {
+					buffer.WriteString(fmt.Sprintf("$%d\r\n%s\r\n", len(key), key))
+					valStr := fmt.Sprintf("%v", val)
+					buffer.WriteString(fmt.Sprintf("$%d\r\n%s\r\n", len(valStr), valStr))
+				}
+			}
 		}
 		return buffer.Bytes()
 	default:
