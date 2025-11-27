@@ -21,6 +21,14 @@ type Server struct {
 	clusterClient *redis.ClusterClient
 }
 
+// connectionState tracks the state of a client connection
+// connectionState 跟踪客户端连接的状态
+type connectionState struct {
+	inTransaction bool       // Whether in a MULTI transaction
+	queuedCmds    [][]string // Queued commands in transaction
+	watchedKeys   []string   // Keys being watched
+}
+
 func NewServer(listenAddr string) (*Server, error) {
 	// 创建Redis集群客户端
 	// Create Redis cluster client
@@ -82,6 +90,14 @@ func (s *Server) handleConnection(conn net.Conn) {
 	defer conn.Close()
 
 	reader := bufio.NewReader(conn)
+	// Initialize connection state for transaction support
+	// 初始化连接状态以支持事务
+	state := &connectionState{
+		inTransaction: false,
+		queuedCmds:    nil,
+		watchedKeys:   nil,
+	}
+
 	for {
 		// 读取RESP协议命令
 		// Read RESP protocol command
@@ -92,7 +108,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 
 		// 处理命令
 		// Handle command
-		response, err := s.handleCommand(command)
+		response, err := s.handleCommand(command, state)
 		if err != nil {
 			fmt.Printf("处理命令错误: %v\n", err)
 			response = formatError(err)
@@ -106,7 +122,102 @@ func (s *Server) handleConnection(conn net.Conn) {
 	}
 }
 
-func (s *Server) handleCommand(cmd []string) ([]byte, error) {
+// executeTransaction executes all queued commands in a transaction
+// executeTransaction 在事务中执行所有排队的命令
+func (s *Server) executeTransaction(state *connectionState) ([]byte, error) {
+	ctx := context.Background()
+
+	// Reset transaction state
+	// 重置事务状态
+	state.inTransaction = false
+	queuedCmds := state.queuedCmds
+	state.queuedCmds = nil
+
+	// If no commands queued, return empty array
+	// 如果没有排队的命令，返回空数组
+	if len(queuedCmds) == 0 {
+		return []byte("*0\r\n"), nil
+	}
+
+	// Use Redis pipeline to execute commands as a transaction
+	// 使用Redis管道将命令作为事务执行
+	var results []interface{}
+	var pipeErr error
+
+	if s.client != nil {
+		pipe := s.client.TxPipeline()
+
+		// Queue all commands in the pipeline
+		// 在管道中排队所有命令
+		cmders := make([]redis.Cmder, len(queuedCmds))
+		for i, cmd := range queuedCmds {
+			args := make([]interface{}, len(cmd))
+			for j, arg := range cmd {
+				args[j] = arg
+			}
+			cmders[i] = pipe.Do(ctx, args...)
+		}
+
+		// Execute the pipeline
+		// 执行管道
+		_, pipeErr = pipe.Exec(ctx)
+
+		// Collect results
+		// 收集结果
+		results = make([]interface{}, len(cmders))
+		for i, cmder := range cmders {
+			if pipeErr != nil && cmder.Err() != nil && cmder.Err() != redis.Nil {
+				results[i] = cmder.Err()
+			} else {
+				val, err := cmder.(*redis.Cmd).Result()
+				if err != nil && err != redis.Nil {
+					results[i] = err
+				} else {
+					results[i] = val
+				}
+			}
+		}
+	} else {
+		pipe := s.clusterClient.TxPipeline()
+
+		// Queue all commands in the pipeline
+		// 在管道中排队所有命令
+		cmders := make([]redis.Cmder, len(queuedCmds))
+		for i, cmd := range queuedCmds {
+			args := make([]interface{}, len(cmd))
+			for j, arg := range cmd {
+				args[j] = arg
+			}
+			cmders[i] = pipe.Do(ctx, args...)
+		}
+
+		// Execute the pipeline
+		// 执行管道
+		_, pipeErr = pipe.Exec(ctx)
+
+		// Collect results
+		// 收集结果
+		results = make([]interface{}, len(cmders))
+		for i, cmder := range cmders {
+			if pipeErr != nil && cmder.Err() != nil && cmder.Err() != redis.Nil {
+				results[i] = cmder.Err()
+			} else {
+				val, err := cmder.(*redis.Cmd).Result()
+				if err != nil && err != redis.Nil {
+					results[i] = err
+				} else {
+					results[i] = val
+				}
+			}
+		}
+	}
+
+	// Format results as RESP array
+	// 将结果格式化为RESP数组
+	return formatResponse(results), nil
+}
+
+func (s *Server) handleCommand(cmd []string, state *connectionState) ([]byte, error) {
 	if len(cmd) == 0 {
 		return nil, fmt.Errorf("ERR 未指定命令")
 	}
@@ -129,6 +240,66 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 	// 统一使用大写命令进行处理
 	// Unify to use uppercase commands for processing
 	cmdName := strings.ToUpper(cmd[0])
+
+	// Handle transaction commands first
+	// 首先处理事务命令
+	switch cmdName {
+	case "MULTI":
+		if state.inTransaction {
+			return nil, fmt.Errorf("ERR MULTI calls can not be nested")
+		}
+		state.inTransaction = true
+		state.queuedCmds = make([][]string, 0)
+		return []byte("+OK\r\n"), nil
+
+	case "EXEC":
+		if !state.inTransaction {
+			return nil, fmt.Errorf("ERR EXEC without MULTI")
+		}
+		// Execute all queued commands
+		// 执行所有排队的命令
+		return s.executeTransaction(state)
+
+	case "DISCARD":
+		if !state.inTransaction {
+			return nil, fmt.Errorf("ERR DISCARD without MULTI")
+		}
+		state.inTransaction = false
+		state.queuedCmds = nil
+		return []byte("+OK\r\n"), nil
+
+	case "WATCH":
+		if state.inTransaction {
+			return nil, fmt.Errorf("ERR WATCH inside MULTI is not allowed")
+		}
+		if len(cmd) < 2 {
+			return nil, fmt.Errorf("ERR wrong number of arguments for 'watch' command")
+		}
+		// Add keys to watch list (for state tracking only)
+		// 将键添加到监视列表（仅用于状态跟踪）
+		state.watchedKeys = append(state.watchedKeys, cmd[1:]...)
+		// Just return OK without connecting to Redis
+		// 只返回OK，不连接到Redis
+		return []byte("+OK\r\n"), nil
+
+	case "UNWATCH":
+		// Clear watched keys (for state tracking only)
+		// 清除监视的键（仅用于状态跟踪）
+		state.watchedKeys = nil
+		// Just return OK without connecting to Redis
+		// 只返回OK，不连接到Redis
+		return []byte("+OK\r\n"), nil
+	}
+
+	// If in transaction, queue the command instead of executing it
+	// 如果在事务中，将命令排队而不是执行
+	if state.inTransaction {
+		state.queuedCmds = append(state.queuedCmds, cmd)
+		return []byte("+QUEUED\r\n"), nil
+	}
+
+	// Normal command processing
+	// 正常命令处理
 	switch cmdName {
 	case "PING":
 		return []byte("+PONG\r\n"), nil
@@ -273,6 +444,20 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 			result, err = s.clusterClient.Expire(ctx, cmd[1], time.Duration(seconds)*time.Second).Result()
 		}
 
+	case "PEXPIRE":
+		if len(cmd) < 3 {
+			return nil, fmt.Errorf("ERR wrong number of arguments for '%s' command", cmd[0])
+		}
+		milliseconds, parseErr := strconv.ParseInt(cmd[2], 10, 64)
+		if parseErr != nil {
+			return nil, fmt.Errorf("ERR value is not an integer or out of range")
+		}
+		if s.client != nil {
+			result, err = s.client.PExpire(ctx, cmd[1], time.Duration(milliseconds)*time.Millisecond).Result()
+		} else {
+			result, err = s.clusterClient.PExpire(ctx, cmd[1], time.Duration(milliseconds)*time.Millisecond).Result()
+		}
+
 	case "INCR":
 		if len(cmd) < 2 {
 			return nil, fmt.Errorf("ERR wrong number of arguments for '%s' command", cmd[0])
@@ -321,6 +506,20 @@ func (s *Server) handleCommand(cmd []string) ([]byte, error) {
 			result, err = s.client.HDel(ctx, cmd[1], cmd[2:len(cmd)]...).Result()
 		} else {
 			result, err = s.clusterClient.HDel(ctx, cmd[1], cmd[2:len(cmd)]...).Result()
+		}
+
+	case "HINCRBYFLOAT":
+		if len(cmd) < 4 {
+			return nil, fmt.Errorf("ERR wrong number of arguments for '%s' command", cmd[0])
+		}
+		increment, parseErr := strconv.ParseFloat(cmd[3], 64)
+		if parseErr != nil {
+			return nil, fmt.Errorf("ERR value is not a valid float")
+		}
+		if s.client != nil {
+			result, err = s.client.HIncrByFloat(ctx, cmd[1], cmd[2], increment).Result()
+		} else {
+			result, err = s.clusterClient.HIncrByFloat(ctx, cmd[1], cmd[2], increment).Result()
 		}
 
 	case "LPUSH":
