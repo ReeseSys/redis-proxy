@@ -5,7 +5,8 @@ FROM golang:1.23 AS builder
 WORKDIR /app
 
 # 设置代理
-ENV GOPROXY=https://goproxy.cn,direct
+# Set Go proxy (using official proxy or direct download)
+ENV GOPROXY=https://proxy.golang.org,direct
 
 # 复制go.mod和go.sum文件
 COPY go.mod go.sum ./
@@ -33,6 +34,7 @@ WORKDIR /var/www
 
 # 复制编译好的二进制文件到新镜像
 COPY --from=builder /app/main .
+COPY .env.prod /var/www/.env
 
 # 运行应用
 CMD ["./main"]

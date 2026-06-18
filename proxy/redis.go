@@ -522,6 +522,47 @@ func (s *Server) handleCommand(cmd []string, state *connectionState) ([]byte, er
 			result, err = s.clusterClient.HIncrByFloat(ctx, cmd[1], cmd[2], increment).Result()
 		}
 
+	case "HGETALL":
+		if len(cmd) < 2 {
+			return nil, fmt.Errorf("ERR wrong number of arguments for '%s' command", cmd[0])
+		}
+		var hmap map[string]string
+		if s.client != nil {
+			hmap, err = s.client.HGetAll(ctx, cmd[1]).Result()
+		} else {
+			hmap, err = s.clusterClient.HGetAll(ctx, cmd[1]).Result()
+		}
+		if err != nil {
+			return nil, err
+		}
+		// 将 map[string]string 转换为 []string，其中包含交替的字段和值
+		// Convert map[string]string to []string containing alternating fields and values
+		list := make([]string, 0, len(hmap)*2)
+		for k, v := range hmap {
+			list = append(list, k, v)
+		}
+		result = list
+
+	case "HKEYS":
+		if len(cmd) < 2 {
+			return nil, fmt.Errorf("ERR wrong number of arguments for '%s' command", cmd[0])
+		}
+		if s.client != nil {
+			result, err = s.client.HKeys(ctx, cmd[1]).Result()
+		} else {
+			result, err = s.clusterClient.HKeys(ctx, cmd[1]).Result()
+		}
+
+	case "HVALS":
+		if len(cmd) < 2 {
+			return nil, fmt.Errorf("ERR wrong number of arguments for '%s' command", cmd[0])
+		}
+		if s.client != nil {
+			result, err = s.client.HVals(ctx, cmd[1]).Result()
+		} else {
+			result, err = s.clusterClient.HVals(ctx, cmd[1]).Result()
+		}
+
 	case "LPUSH":
 		if len(cmd) < 3 {
 			return nil, fmt.Errorf("ERR wrong number of arguments for '%s' command", cmd[0])

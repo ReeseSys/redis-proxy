@@ -592,6 +592,120 @@ func TestHIncrByFloatCommand(t *testing.T) {
 	})
 }
 
+func TestHGetAllCommand(t *testing.T) {
+	db, mock := redismock.NewClientMock()
+
+	server := &Server{
+		client: db,
+	}
+
+	// Test case 1: Successful HGETALL
+	t.Run("Successful HGETALL", func(t *testing.T) {
+		cmd := []string{"HGETALL", "myhash"}
+		mock.ExpectHGetAll("myhash").SetVal(map[string]string{"field1": "value1"})
+
+		response, err := server.handleCommand(cmd, newTestState())
+		assert.NoError(t, err)
+		assert.Equal(t, "*2\r\n$6\r\nfield1\r\n$6\r\nvalue1\r\n", string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Test case 2: HGETALL with nonexistent key
+	t.Run("HGETALL with nonexistent key", func(t *testing.T) {
+		cmd := []string{"HGETALL", "nonexistent"}
+		mock.ExpectHGetAll("nonexistent").SetVal(map[string]string{})
+
+		response, err := server.handleCommand(cmd, newTestState())
+		assert.NoError(t, err)
+		assert.Equal(t, "*0\r\n", string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Test case 3: HGETALL with wrong number of arguments
+	t.Run("HGETALL with wrong number of arguments", func(t *testing.T) {
+		cmd := []string{"HGETALL"}
+		_, err := server.handleCommand(cmd, newTestState())
+		assert.Error(t, err)
+		assert.Equal(t, "ERR wrong number of arguments for 'HGETALL' command", err.Error())
+	})
+}
+
+func TestHKeysCommand(t *testing.T) {
+	db, mock := redismock.NewClientMock()
+
+	server := &Server{
+		client: db,
+	}
+
+	// Test case 1: Successful HKEYS
+	t.Run("Successful HKEYS", func(t *testing.T) {
+		cmd := []string{"HKEYS", "myhash"}
+		mock.ExpectHKeys("myhash").SetVal([]string{"field1", "field2"})
+
+		response, err := server.handleCommand(cmd, newTestState())
+		assert.NoError(t, err)
+		assert.Equal(t, "*2\r\n$6\r\nfield1\r\n$6\r\nfield2\r\n", string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Test case 2: HKEYS with nonexistent key
+	t.Run("HKEYS with nonexistent key", func(t *testing.T) {
+		cmd := []string{"HKEYS", "nonexistent"}
+		mock.ExpectHKeys("nonexistent").SetVal([]string{})
+
+		response, err := server.handleCommand(cmd, newTestState())
+		assert.NoError(t, err)
+		assert.Equal(t, "*0\r\n", string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Test case 3: HKEYS with wrong number of arguments
+	t.Run("HKEYS with wrong number of arguments", func(t *testing.T) {
+		cmd := []string{"HKEYS"}
+		_, err := server.handleCommand(cmd, newTestState())
+		assert.Error(t, err)
+		assert.Equal(t, "ERR wrong number of arguments for 'HKEYS' command", err.Error())
+	})
+}
+
+func TestHValsCommand(t *testing.T) {
+	db, mock := redismock.NewClientMock()
+
+	server := &Server{
+		client: db,
+	}
+
+	// Test case 1: Successful HVALS
+	t.Run("Successful HVALS", func(t *testing.T) {
+		cmd := []string{"HVALS", "myhash"}
+		mock.ExpectHVals("myhash").SetVal([]string{"value1", "value2"})
+
+		response, err := server.handleCommand(cmd, newTestState())
+		assert.NoError(t, err)
+		assert.Equal(t, "*2\r\n$6\r\nvalue1\r\n$6\r\nvalue2\r\n", string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Test case 2: HVALS with nonexistent key
+	t.Run("HVALS with nonexistent key", func(t *testing.T) {
+		cmd := []string{"HVALS", "nonexistent"}
+		mock.ExpectHVals("nonexistent").SetVal([]string{})
+
+		response, err := server.handleCommand(cmd, newTestState())
+		assert.NoError(t, err)
+		assert.Equal(t, "*0\r\n", string(response))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	// Test case 3: HVALS with wrong number of arguments
+	t.Run("HVALS with wrong number of arguments", func(t *testing.T) {
+		cmd := []string{"HVALS"}
+		_, err := server.handleCommand(cmd, newTestState())
+		assert.Error(t, err)
+		assert.Equal(t, "ERR wrong number of arguments for 'HVALS' command", err.Error())
+	})
+}
+
 func TestTransactionCommands(t *testing.T) {
 	db, mock := redismock.NewClientMock()
 

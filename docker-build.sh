@@ -43,6 +43,8 @@ log_error() {
 # Configuration Area
 # ==========================================
 
+source .env.docker.local
+
 # 项目信息
 # Project information
 PROJECT_NAME="redis-proxy"
@@ -51,7 +53,7 @@ VERSION="${VERSION:-latest}"  # 从环境变量获取版本号，默认为 lates
 
 # 支持的平台
 # Supported platforms
-PLATFORMS="linux/amd64,linux/arm64,linux/arm/v7"
+PLATFORMS="${PLATFORMS:-linux/amd64,linux/arm64,linux/arm/v7}"
 
 # 镜像仓库配置
 # Image repository configuration
