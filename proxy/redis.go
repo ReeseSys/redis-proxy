@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"github.com/rs/zerolog/log"
 )
 
 type Server struct {
@@ -79,7 +80,7 @@ func (s *Server) Start() error {
 	for {
 		conn, err := s.listener.Accept()
 		if err != nil {
-			fmt.Printf("接受连接错误: %v\n", err)
+			log.Error().Err(err).Msg("failed to accept connection")
 			continue
 		}
 		go s.handleConnection(conn)
@@ -89,6 +90,7 @@ func (s *Server) Start() error {
 func (s *Server) handleConnection(conn net.Conn) {
 	defer conn.Close()
 
+	clientIP := conn.RemoteAddr().String()
 	reader := bufio.NewReader(conn)
 	// Initialize connection state for transaction support
 	// 初始化连接状态以支持事务
@@ -106,12 +108,33 @@ func (s *Server) handleConnection(conn net.Conn) {
 			return
 		}
 
+		cmdName := "UNKNOWN"
+		if len(command) > 0 {
+			cmdName = strings.ToUpper(command[0])
+		}
+
+		startTime := time.Now()
+
 		// 处理命令
 		// Handle command
 		response, err := s.handleCommand(command, state)
+		duration := time.Since(startTime)
+		durationMs := duration.Milliseconds()
+
 		if err != nil {
-			fmt.Printf("处理命令错误: %v\n", err)
+			log.Error().
+				Err(err).
+				Str("cmd", cmdName).
+				Str("client_ip", clientIP).
+				Int64("duration_ms", durationMs).
+				Msg("command execution failed")
 			response = formatError(err)
+		} else if durationMs >= config.App.SlowCmdMs && !isBlockingCmd(cmdName) {
+			log.Warn().
+				Str("cmd", cmdName).
+				Str("client_ip", clientIP).
+				Int64("duration_ms", durationMs).
+				Msg("slow command execution")
 		}
 
 		// 发送响应
@@ -1269,3 +1292,13 @@ func formatResponse(result interface{}) []byte {
 func formatError(err error) []byte {
 	return []byte(fmt.Sprintf("-ERR %s\r\n", err.Error()))
 }
+
+func isBlockingCmd(cmd string) bool {
+	switch cmd {
+	case "XREAD", "XREADGROUP", "BLPOP", "BRPOP", "BRPOPLPUSH", "BLMOVE", "BZPOPMIN", "BZPOPMAX":
+		return true
+	default:
+		return false
+	}
+}
+

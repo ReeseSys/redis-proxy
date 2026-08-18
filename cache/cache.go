@@ -40,9 +40,15 @@ type Config struct {
 	Host string
 	// 单节点时，正常填。集群时端口要求一样
 	// For a single node, fill in normally. For a cluster, the port requirements are the same
-	Port     string
-	Password string
-	DB       int
+	Port         string
+	Password     string
+	DB           int
+	PoolSize     int
+	MinIdleConns int
+	PoolTimeout  time.Duration
+	DialTimeout  time.Duration
+	ReadTimeout  time.Duration
+	WriteTimeout time.Duration
 }
 
 // NewCache 创建新的缓存实例

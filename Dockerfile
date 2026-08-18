@@ -34,7 +34,6 @@ WORKDIR /var/www
 
 # 复制编译好的二进制文件到新镜像
 COPY --from=builder /app/main .
-COPY .env.prod /var/www/.env
 
 # 运行应用
 CMD ["./main"]

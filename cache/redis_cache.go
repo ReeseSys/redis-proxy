@@ -50,11 +50,17 @@ func newRedisCache(conf Config) Cache {
 	if len(clusterConfig) == 1 {
 		address := fmt.Sprintf("%s:%s", conf.Host, conf.Port)
 		client = redis.NewClient(&redis.Options{
-			Addr:     address,
-			Password: conf.Password,
-			DB:       conf.DB,
+			Addr:         address,
+			Password:     conf.Password,
+			DB:           conf.DB,
+			PoolSize:     conf.PoolSize,
+			MinIdleConns: conf.MinIdleConns,
+			PoolTimeout:  conf.PoolTimeout,
+			DialTimeout:  conf.DialTimeout,
+			ReadTimeout:  conf.ReadTimeout,
+			WriteTimeout: conf.WriteTimeout,
 		})
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), conf.DialTimeout)
 		defer cancel()
 		_, err := client.Ping(ctx).Result()
 		if err != nil {
@@ -71,14 +77,17 @@ func newRedisCache(conf Config) Cache {
 			Password:      conf.Password,
 			RouteRandomly: true,
 			MaxRetries:    5,
-			DialTimeout:   3 * time.Second,
-			ReadTimeout:   2 * time.Second,
-			WriteTimeout:  2 * time.Second,
+			PoolSize:      conf.PoolSize,
+			MinIdleConns:  conf.MinIdleConns,
+			PoolTimeout:   conf.PoolTimeout,
+			DialTimeout:   conf.DialTimeout,
+			ReadTimeout:   conf.ReadTimeout,
+			WriteTimeout:  conf.WriteTimeout,
 			// 允许从副本读取
 			// Allow reading from replicas
 			ReadOnly: true,
 		})
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), conf.DialTimeout)
 		defer cancel()
 		_, errPing := clusterClient.Ping(ctx).Result()
 		if errPing != nil {

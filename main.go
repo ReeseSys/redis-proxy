@@ -1,13 +1,14 @@
 package main
 
 import (
-	"fmt"
 	"log"
 	"redis-proxy/cache"
 	"redis-proxy/config"
+	"redis-proxy/logger"
+	"redis-proxy/metrics"
 	"redis-proxy/proxy"
 
-	"go.uber.org/zap"
+	zlog "github.com/rs/zerolog/log"
 )
 
 // @BasePath /api/v1
@@ -18,27 +19,50 @@ func main() {
 		log.Fatalf("Failed to initialize config: %v", err)
 	}
 
+	// 初始化 Zerolog 日志
+	// Initialize Zerolog logger
+	logger.Init(config.App.LogLevel)
+
 	// 初始化redis
 	// Initialize redis
 	cache.Init(cache.Redis, cache.Config{
-		Host:     config.Redis.Host,
-		Port:     config.Redis.Port,
-		Password: config.Redis.Password,
-		DB:       config.Redis.DB,
+		Host:         config.Redis.Host,
+		Port:         config.Redis.Port,
+		Password:     config.Redis.Password,
+		DB:           config.Redis.DB,
+		PoolSize:     config.Redis.PoolSize,
+		MinIdleConns: config.Redis.MinIdleConns,
+		PoolTimeout:  config.Redis.PoolTimeout,
+		DialTimeout:  config.Redis.DialTimeout,
+		ReadTimeout:  config.Redis.ReadTimeout,
+		WriteTimeout: config.Redis.WriteTimeout,
 	})
+
+	// 启动 HTTP 监控 (Prometheus /metrics & /health)
+	// Start HTTP server for Prometheus /metrics & /health
+	metrics.StartHTTPServer(config.Metrics.Port)
+
+	// 启动连接池统计信息定时日志
+	// Start connection pool stats logger
+	if config.App.EnablePoolLog {
+		metrics.StartPoolStatsLogger(config.App.PoolLogInterval)
+	}
 
 	// 创建并启动服务器
 	// Create and start the server
 	server, err := proxy.NewServer(":16379")
 	if err != nil {
-		fmt.Println("Error creating Redis proxy", zap.Error(err))
+		zlog.Error().Err(err).Msg("Error creating Redis proxy")
 		return
 	}
 
-	fmt.Println("Redis proxy starting on port 16379...")
+	zlog.Info().
+		Str("backend_host", config.Redis.Host).
+		Str("backend_port", config.Redis.Port).
+		Msg("Redis proxy starting on port 16379...")
 
 	if err := server.Start(); err != nil {
-		fmt.Println("Error starting Redis proxy", zap.Error(err))
+		zlog.Error().Err(err).Msg("Error starting Redis proxy")
 		return
 	}
 }

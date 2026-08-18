@@ -1,172 +1,170 @@
 # Redis Proxy
 
-[English Version](README.en.md)
+[English Version](README.md) | [中文文档](README.zh.md)
 
-一个用 Go 语言实现的 Redis 代理服务器,支持单节点和集群模式,实现了 RESP 协议。
+A Redis proxy server implemented in Go, supporting single-node and cluster modes, and implementing the RESP protocol.
 
-## 项目简介
+## Project Introduction
 
-Redis Proxy 是一个轻量级的 Redis 代理服务,可以作为客户端和 Redis 服务器之间的中间层。它支持:
+Redis Proxy is a lightweight Redis proxy service that can act as an intermediary between clients and a Redis server. It supports:
 
-- ✅ Redis 单节点模式
-- ✅ Redis 集群模式
-- ✅ RESP 协议解析
-- ✅ 常用 Redis 命令支持
-- ✅ Docker 容器化部署
+- ✅ Redis single-node mode
+- ✅ Redis cluster mode
+- ✅ RESP protocol parsing
+- ✅ Support for common Redis commands
+- ✅ Docker containerized deployment
+- ✅ Structured JSON logging (`zerolog`) with slow query warnings
+- ✅ Prometheus metrics (`/metrics` on `:9121`) & Health checks (`/health` on `:9121`)
 
-## 功能特性
+## Features
 
-### 支持的 Redis 命令
+### Supported Redis Commands
 
-#### 基础命令
-- `PING` - 测试连接
-- `AUTH` - 认证
-- `QUIT` - 退出连接
-- `SELECT` - 选择数据库
-- `INFO` - 服务器信息
-- `CONFIG` - 配置管理
-- `DBSIZE` - 数据库大小
-- `SCAN` - 扫描键
+#### Basic Commands
+- `PING` - Test the connection
+- `AUTH` - Authenticate
+- `QUIT` - Quit the connection
+- `SELECT` - Select a database
+- `INFO` - Server information
+- `CONFIG` - Configuration management
+- `DBSIZE` - Database size
+- `SCAN` - Scan keys
 
-#### 字符串操作
-- `GET` - 获取值
-- `SET` - 设置值
-- `SETEX` - 设置值并指定过期时间
-- `INCR` - 自增
-- `DECR` - 自减
-- `DEL` - 删除键
-- `EXISTS` - 检查键是否存在
-- `EXPIRE` - 设置过期时间
+#### String Operations
+- `GET` - Get a value
+- `SET` - Set a value
+- `SETEX` - Set a value with an expiration time
+- `INCR` - Increment
+- `DECR` - Decrement
+- `DEL` - Delete a key
+- `EXISTS` - Check if a key exists
+- `EXPIRE` - Set an expiration time
 
-#### 哈希表操作
-- `HGET` - 获取哈希字段值
-- `HSET` - 设置哈希字段值
-- `HDEL` - 删除哈希字段
+#### Hash Operations
+- `HGET` - Get a hash field value
+- `HSET` - Set a hash field value
+- `HDEL` - Delete a hash field
 
-#### 列表操作
-- `LPUSH` - 左侧插入
-- `RPUSH` - 右侧插入
-- `LPOP` - 左侧弹出
-- `RPOP` - 右侧弹出
+#### List Operations
+- `LPUSH` - Prepend to a list
+- `RPUSH` - Append to a list
+- `LPOP` - Pop from the left of a list
+- `RPOP` - Pop from the right of a list
 
-#### 集合操作
-- `SADD` - 添加成员
-- `SREM` - 删除成员
-- `SMEMBERS` - 获取所有成员
+#### Set Operations
+- `SADD` - Add a member
+- `SREM` - Remove a member
+- `SMEMBERS` - Get all members
 
-#### 有序集合操作
-- `ZADD` - 添加成员
-- `ZREM` - 删除成员
-- `ZRANGE` - 范围查询
+#### Sorted Set Operations
+- `ZADD` - Add a member
+- `ZREM` - Remove a member
+- `ZRANGE` - Query a range
 
-#### 集群命令
-- `CLUSTER` - 集群信息
-- `MODULE` - 模块管理
+#### Cluster Commands
+- `CLUSTER` - Cluster information
+- `MODULE` - Module management
 
-## 快速开始
+## Quick Start
 
-### 环境要求
+### Prerequisites
 
-- Go 1.23.5 或更高版本
-- Redis 服务器 (单节点或集群)
-- Docker (可选,用于容器化部署)
+- Go 1.23.5 or later
+- Redis server (single-node or cluster)
+- Docker (optional, for containerized deployment)
 
-### 安装
+### Installation
 
-1. 克隆项目
+1. Clone the project
 
 ```bash
 git clone <repository-url>
 cd redis-proxy
 ```
 
-2. 安装依赖
+2. Install dependencies
 
 ```bash
 go mod download
 ```
 
-3. 配置环境变量
+3. Configure environment variables
 
-在项目根目录创建 `.env` 文件:
+Create a `.env` file or pass environment variables via Docker Compose:
 
 ```env
-# Redis 单节点配置
+# Redis backend configuration
 REDIS_HOST=127.0.0.1
 REDIS_PORT=6379
 REDIS_PASSWORD=your_password
 REDIS_DB=0
 
-# Redis 集群配置 (多个节点用逗号分隔)
-# REDIS_HOST=192.168.1.1,192.168.1.2,192.168.1.3
-# REDIS_PORT=6379,6379,6379
+# Connection pool & timeout settings
+REDIS_POOL_SIZE=100
+REDIS_MIN_IDLE_CONNS=10
+REDIS_POOL_TIMEOUT=10s
+REDIS_DIAL_TIMEOUT=5s
+REDIS_READ_TIMEOUT=3s
+REDIS_WRITE_TIMEOUT=3s
+
+# Logging & Observability
+LOG_LEVEL=info
+LOG_SLOW_CMD_MS=200
+ENABLE_POOL_STATS_LOG=true
+POOL_STATS_LOG_INTERVAL=30s
+METRICS_PORT=9121
 ```
 
-### 运行
+### Running
 
-#### 本地运行
+#### Local Run
 
 ```bash
 go run main.go
 ```
 
-服务将在 `16379` 端口启动。
+The Redis proxy service will start on port `16379`, and the HTTP metrics/health server on port `9121`.
 
-#### 使用 Docker
+#### Using Docker
 
-#### 从 Docker Hub 拉取镜像
+##### Pull image from Docker Hub
 
 ```bash
-# 拉取最新版本
-docker pull hitosea/redis-proxy:latest
+# Pull the latest version
+docker pull reesesys/redis-proxy:latest
 
-# 运行容器
+# Run the container
 docker run -d \
   -p 16379:16379 \
+  -p 9121:9121 \
   -e REDIS_HOST=your_redis_host \
   -e REDIS_PORT=6379 \
   -e REDIS_PASSWORD=your_password \
   -e REDIS_DB=0 \
+  -e REDIS_POOL_SIZE=100 \
+  -e REDIS_MIN_IDLE_CONNS=10 \
+  -e LOG_LEVEL=info \
+  -e LOG_SLOW_CMD_MS=200 \
   --name redis-proxy \
-  hitosea/redis-proxy:latest
+  reesesys/redis-proxy:latest
 ```
 
-#### 本地构建镜像
+##### Build image locally
 
 ```bash
-# 构建镜像
-docker build -t redis-proxy .
-
-# 运行容器
-docker run -d \
-  -p 16379:16379 \
-  -e REDIS_HOST=your_redis_host \
-  -e REDIS_PORT=6379 \
-  -e REDIS_PASSWORD=your_password \
-  -e REDIS_DB=0 \
-  --name redis-proxy \
-  redis-proxy
+# Build multi-architecture image using Makefile
+make docker-build-push VERSION=latest
 ```
 
-#### 多平台构建和发布
+### Test Connection
 
-查看 [Docker 构建指南](DOCKER_BUILD.md) 了解如何构建多平台镜像并发布到 Docker Hub。
-
-```bash
-# 快速开始
-source .env.docker.local
-./docker-build.sh --push --version v1.0.0
-```
-
-### 测试连接
-
-使用 redis-cli 连接到代理:
+Connect to the proxy using redis-cli:
 
 ```bash
 redis-cli -p 16379
 ```
 
-测试命令:
+Test commands:
 
 ```bash
 127.0.0.1:16379> PING
@@ -177,27 +175,31 @@ OK
 "Hello"
 ```
 
-## 项目结构
+## Project Structure
 
 ```
 redis-proxy/
-├── cache/              # 缓存层实现
-│   ├── cache.go       # 缓存接口定义
-│   └── redis_cache.go # Redis 缓存实现
-├── config/            # 配置管理
-│   └── config.go      # 配置加载和解析
-├── proxy/             # 代理服务器
-│   └── redis.go       # Redis 协议实现
-├── main.go            # 程序入口
-├── go.mod             # Go 模块定义
-├── go.sum             # 依赖版本锁定
-├── Dockerfile         # Docker 构建文件
-└── README.md          # 项目文档
+├── cache/              # Cache layer implementation
+│   ├── cache.go       # Cache interface definition
+│   └── redis_cache.go # Redis cache implementation
+├── config/            # Configuration management
+│   └── config.go      # Configuration loading and parsing
+├── logger/            # Zerolog structured logging helper
+│   └── logger.go
+├── metrics/           # Prometheus metrics & health server
+│   └── metrics.go
+├── proxy/             # Proxy server
+│   └── redis.go       # Redis protocol implementation
+├── main.go            # Program entry point
+├── go.mod             # Go module definition
+├── go.sum             # Dependency version lock
+├── Dockerfile         # Docker build file
+└── README.md          # Project documentation
 ```
 
-## 配置说明
+## Configuration
 
-### 单节点模式
+### Single-node mode
 
 ```env
 REDIS_HOST=127.0.0.1
@@ -206,7 +208,7 @@ REDIS_PASSWORD=password
 REDIS_DB=0
 ```
 
-### 集群模式
+### Cluster mode
 
 ```env
 REDIS_HOST=192.168.1.1,192.168.1.2,192.168.1.3
@@ -215,142 +217,46 @@ REDIS_PASSWORD=password
 REDIS_DB=0
 ```
 
-**注意**: 集群模式下,所有节点的端口必须相同。
+**Note**: In cluster mode, all nodes must have the same port.
 
-## 架构设计
+## Architecture
 
-### 核心组件
+### Core Components
 
-1. **Config 模块** (`config/`)
-   - 负责从环境变量加载配置
-   - 支持 `.env` 文件
-   - 使用 Viper 进行配置管理
+1. **Config module** (`config/`)
+   - Responsible for loading configuration from environment variables
+   - Supports `.env` files
+   - Uses Viper for configuration management
 
-2. **Cache 模块** (`cache/`)
-   - 提供统一的缓存接口
-   - 支持单节点和集群模式自动切换
-   - 封装 go-redis 客户端
+2. **Cache module** (`cache/`)
+   - Provides a unified cache interface
+   - Supports automatic switching between single-node and cluster modes
+   - Encapsulates the go-redis client
 
-3. **Proxy 模块** (`proxy/`)
-   - 实现 RESP 协议解析
-   - 处理客户端连接
-   - 命令路由和执行
+3. **Proxy module** (`proxy/`)
+   - Implements RESP protocol parsing
+   - Handles client connections
+   - Command routing and execution
 
-### 工作流程
+4. **Metrics & Health module** (`metrics/`)
+   - Isolated Prometheus registry serving minimal connection pool gauges
+   - HTTP server running on `:9121` with `/health` and `/metrics`
 
-```
-客户端 -> TCP连接 -> RESP协议解析 -> 命令处理 -> Redis执行 -> 响应格式化 -> 客户端
-```
-
-## 依赖库
-
-- `github.com/redis/go-redis/v9` - Redis 客户端
-- `github.com/spf13/viper` - 配置管理
-- `github.com/joho/godotenv` - 环境变量加载
-- `github.com/jinzhu/copier` - 结构体复制
-- `go.uber.org/zap` - 日志库
-
-## 开发指南
-
-### 添加新命令
-
-1. 在 `proxy/redis.go` 的 `handleCommand` 方法中添加新的 case:
-
-```go
-case "NEWCOMMAND":
-    if len(cmd) < 2 {
-        return nil, fmt.Errorf("ERR wrong number of arguments for '%s' command", cmd[0])
-    }
-    if s.client != nil {
-        result, err = s.client.NewCommand(ctx, cmd[1]).Result()
-    } else {
-        result, err = s.clusterClient.NewCommand(ctx, cmd[1]).Result()
-    }
-```
-
-2. 确保正确处理单节点和集群模式
-
-### 调试
-
-启用详细日志:
-
-```go
-// 在 main.go 中配置 zap logger
-logger, _ := zap.NewDevelopment()
-defer logger.Sync()
-```
-
-## 性能优化
-
-- 使用连接池管理 Redis 连接
-- 支持并发处理多个客户端连接
-- RESP 协议高效解析
-- 集群模式支持读写分离
-
-## 注意事项
-
-1. **集群模式限制**: 集群模式下,所有节点端口必须相同
-2. **数据库选择**: 集群模式不支持多数据库,DB 参数将被忽略
-3. **认证**: AUTH 命令总是返回 OK,实际认证由后端 Redis 处理
-4. **命令支持**: 并非所有 Redis 命令都已实现,请参考支持的命令列表
-
-## 故障排查
-
-### 连接失败
+### Workflow
 
 ```
-Error creating Redis proxy: 无法连接到Redis
+Client -> TCP connection -> RESP protocol parsing -> Command handling -> Redis execution -> Response formatting -> Client
 ```
 
-**解决方案**:
-- 检查 Redis 服务是否运行
-- 验证 REDIS_HOST 和 REDIS_PORT 配置
-- 检查网络连接和防火墙设置
+## Dependencies
 
-### 集群连接失败
+- `github.com/redis/go-redis/v9` - Redis client
+- `github.com/rs/zerolog` - Structured JSON logging
+- `github.com/prometheus/client_golang` - Prometheus metrics exporter
+- `github.com/spf13/viper` - Configuration management
+- `github.com/joho/godotenv` - Environment variable loading
+- `github.com/jinzhu/copier` - Struct copying
 
-```
-Error creating Redis proxy: 无法连接到Redis集群
-```
-
-**解决方案**:
-- 确认所有集群节点可访问
-- 验证集群配置正确
-- 检查集群状态: `redis-cli --cluster check`
-
-### 命令不支持
-
-```
-ERR unknown command 'XXXX'
-```
-
-**解决方案**:
-- 参考支持的命令列表
-- 考虑添加新命令支持
-
-## 贡献指南
-
-欢迎提交 Issue 和 Pull Request!
-
-1. Fork 项目
-2. 创建特性分支 (`git checkout -b feature/AmazingFeature`)
-3. 提交更改 (`git commit -m 'Add some AmazingFeature'`)
-4. 推送到分支 (`git push origin feature/AmazingFeature`)
-5. 开启 Pull Request
-
-## 许可证
+## License
 
 [MIT License](LICENSE)
-
-## 联系方式
-
-如有问题或建议,请提交 Issue。
-
-## 更新日志
-
-### v1.0.0
-- 初始版本发布
-- 支持基本 Redis 命令
-- 支持单节点和集群模式
-- Docker 支持
-
