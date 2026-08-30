@@ -11,8 +11,10 @@ import (
 )
 
 type redisCache struct {
-	client        *redis.Client
-	clusterClient *redis.ClusterClient
+	client              *redis.Client
+	clusterClient       *redis.ClusterClient
+	streamClient        *redis.Client
+	streamClusterClient *redis.ClusterClient
 }
 
 type ClusterConfig []Config
@@ -46,19 +48,34 @@ func ParseRedisConfig(config Config) ClusterConfig {
 func newRedisCache(conf Config) Cache {
 	var client *redis.Client
 	var clusterClient *redis.ClusterClient
+	var streamClient *redis.Client
+	var streamClusterClient *redis.ClusterClient
+
+	streamPoolSize := conf.StreamPoolSize
+	if streamPoolSize <= 0 {
+		streamPoolSize = 50
+	}
+	streamMinIdleConns := conf.StreamMinIdleConns
+	if streamMinIdleConns <= 0 {
+		streamMinIdleConns = 5
+	}
+
 	clusterConfig := ParseRedisConfig(conf)
 	if len(clusterConfig) == 1 {
 		address := fmt.Sprintf("%s:%s", conf.Host, conf.Port)
+		// Operational Client
 		client = redis.NewClient(&redis.Options{
-			Addr:         address,
-			Password:     conf.Password,
-			DB:           conf.DB,
-			PoolSize:     conf.PoolSize,
-			MinIdleConns: conf.MinIdleConns,
-			PoolTimeout:  conf.PoolTimeout,
-			DialTimeout:  conf.DialTimeout,
-			ReadTimeout:  conf.ReadTimeout,
-			WriteTimeout: conf.WriteTimeout,
+			Addr:            address,
+			Password:        conf.Password,
+			DB:              conf.DB,
+			PoolSize:        conf.PoolSize,
+			MinIdleConns:    conf.MinIdleConns,
+			PoolTimeout:     conf.PoolTimeout,
+			DialTimeout:     conf.DialTimeout,
+			ReadTimeout:     conf.ReadTimeout,
+			WriteTimeout:    conf.WriteTimeout,
+			ConnMaxIdleTime: conf.ConnMaxIdleTime,
+			ConnMaxLifetime: conf.ConnMaxLifetime,
 		})
 		ctx, cancel := context.WithTimeout(context.Background(), conf.DialTimeout)
 		defer cancel()
@@ -66,23 +83,47 @@ func newRedisCache(conf Config) Cache {
 		if err != nil {
 			log.Fatal("initRedis client.Ping err: ", err)
 		}
+
+		// Dedicated Stream / Blocking Client
+		streamClient = redis.NewClient(&redis.Options{
+			Addr:            address,
+			Password:        conf.Password,
+			DB:              conf.DB,
+			PoolSize:        streamPoolSize,
+			MinIdleConns:    streamMinIdleConns,
+			PoolTimeout:     conf.PoolTimeout,
+			DialTimeout:     conf.DialTimeout,
+			ReadTimeout:     0, // 0 for blocking stream reads
+			WriteTimeout:    conf.WriteTimeout,
+			ConnMaxIdleTime: conf.ConnMaxIdleTime,
+			ConnMaxLifetime: conf.ConnMaxLifetime,
+		})
+		ctxStream, cancelStream := context.WithTimeout(context.Background(), conf.DialTimeout)
+		defer cancelStream()
+		_, errStream := streamClient.Ping(ctxStream).Result()
+		if errStream != nil {
+			log.Fatal("initRedis streamClient.Ping err: ", errStream)
+		}
 	} else {
 		var addressList []string
 		for _, conf := range clusterConfig {
 			address := fmt.Sprintf("%s:%s", conf.Host, conf.Port)
 			addressList = append(addressList, address)
 		}
+		// Operational Cluster Client
 		clusterClient = redis.NewClusterClient(&redis.ClusterOptions{
-			Addrs:         addressList,
-			Password:      conf.Password,
-			RouteRandomly: true,
-			MaxRetries:    5,
-			PoolSize:      conf.PoolSize,
-			MinIdleConns:  conf.MinIdleConns,
-			PoolTimeout:   conf.PoolTimeout,
-			DialTimeout:   conf.DialTimeout,
-			ReadTimeout:   conf.ReadTimeout,
-			WriteTimeout:  conf.WriteTimeout,
+			Addrs:           addressList,
+			Password:        conf.Password,
+			RouteRandomly:   true,
+			MaxRetries:      5,
+			PoolSize:        conf.PoolSize,
+			MinIdleConns:    conf.MinIdleConns,
+			PoolTimeout:     conf.PoolTimeout,
+			DialTimeout:     conf.DialTimeout,
+			ReadTimeout:     conf.ReadTimeout,
+			WriteTimeout:    conf.WriteTimeout,
+			ConnMaxIdleTime: conf.ConnMaxIdleTime,
+			ConnMaxLifetime: conf.ConnMaxLifetime,
 			// 允许从副本读取
 			// Allow reading from replicas
 			ReadOnly: true,
@@ -93,10 +134,35 @@ func newRedisCache(conf Config) Cache {
 		if errPing != nil {
 			log.Fatal("initClusterRedis client.Ping err: ", errPing)
 		}
+
+		// Dedicated Stream / Blocking Cluster Client
+		streamClusterClient = redis.NewClusterClient(&redis.ClusterOptions{
+			Addrs:           addressList,
+			Password:        conf.Password,
+			RouteRandomly:   true,
+			MaxRetries:      5,
+			PoolSize:        streamPoolSize,
+			MinIdleConns:    streamMinIdleConns,
+			PoolTimeout:     conf.PoolTimeout,
+			DialTimeout:     conf.DialTimeout,
+			ReadTimeout:     0, // 0 for blocking stream reads
+			WriteTimeout:    conf.WriteTimeout,
+			ConnMaxIdleTime: conf.ConnMaxIdleTime,
+			ConnMaxLifetime: conf.ConnMaxLifetime,
+			ReadOnly:        true,
+		})
+		ctxStream, cancelStream := context.WithTimeout(context.Background(), conf.DialTimeout)
+		defer cancelStream()
+		_, errStreamPing := streamClusterClient.Ping(ctxStream).Result()
+		if errStreamPing != nil {
+			log.Fatal("initClusterRedis streamClusterClient.Ping err: ", errStreamPing)
+		}
 	}
 	return &redisCache{
-		client:        client,
-		clusterClient: clusterClient,
+		client:              client,
+		clusterClient:       clusterClient,
+		streamClient:        streamClient,
+		streamClusterClient: streamClusterClient,
 	}
 }
 

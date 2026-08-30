@@ -26,16 +26,20 @@ func main() {
 	// 初始化redis
 	// Initialize redis
 	cache.Init(cache.Redis, cache.Config{
-		Host:         config.Redis.Host,
-		Port:         config.Redis.Port,
-		Password:     config.Redis.Password,
-		DB:           config.Redis.DB,
-		PoolSize:     config.Redis.PoolSize,
-		MinIdleConns: config.Redis.MinIdleConns,
-		PoolTimeout:  config.Redis.PoolTimeout,
-		DialTimeout:  config.Redis.DialTimeout,
-		ReadTimeout:  config.Redis.ReadTimeout,
-		WriteTimeout: config.Redis.WriteTimeout,
+		Host:               config.Redis.Host,
+		Port:               config.Redis.Port,
+		Password:           config.Redis.Password,
+		DB:                 config.Redis.DB,
+		PoolSize:           config.Redis.PoolSize,
+		MinIdleConns:       config.Redis.MinIdleConns,
+		PoolTimeout:        config.Redis.PoolTimeout,
+		DialTimeout:        config.Redis.DialTimeout,
+		ReadTimeout:        config.Redis.ReadTimeout,
+		WriteTimeout:       config.Redis.WriteTimeout,
+		ConnMaxIdleTime:    config.Redis.ConnMaxIdleTime,
+		ConnMaxLifetime:    config.Redis.ConnMaxLifetime,
+		StreamPoolSize:     config.Redis.StreamPoolSize,
+		StreamMinIdleConns: config.Redis.StreamMinIdleConns,
 	})
 
 	// 启动 HTTP 监控 (Prometheus /metrics & /health)
@@ -46,6 +50,12 @@ func main() {
 	// Start connection pool stats logger
 	if config.App.EnablePoolLog {
 		metrics.StartPoolStatsLogger(config.App.PoolLogInterval)
+	}
+
+	// 启动连接池自动恢复看门狗
+	// Start auto-recovery watchdog for connection pool deadlock detection
+	if config.AutoRecovery.Enable {
+		metrics.StartWatchdog(config.AutoRecovery.CheckInterval, config.AutoRecovery.MaxFailures, config.Redis.PoolSize)
 	}
 
 	// 创建并启动服务器

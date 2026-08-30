@@ -10,16 +10,23 @@ import (
 )
 
 var (
-	Redis   RedisConf
-	App     AppConf
-	Metrics MetricsConf
+	Redis        RedisConf
+	App          AppConf
+	Metrics      MetricsConf
+	AutoRecovery AutoRecoveryConf
 )
 
 type AppConf struct {
-	LogLevel       string
-	SlowCmdMs      int64
-	EnablePoolLog  bool
+	LogLevel        string
+	SlowCmdMs       int64
+	EnablePoolLog   bool
 	PoolLogInterval time.Duration
+}
+
+type AutoRecoveryConf struct {
+	Enable        bool
+	MaxFailures   int
+	CheckInterval time.Duration
 }
 
 type MetricsConf struct {
@@ -37,12 +44,16 @@ type RedisConf struct {
 
 	// 连接池和超时配置
 	// Connection pool and timeout configurations
-	PoolSize     int
-	MinIdleConns int
-	PoolTimeout  time.Duration
-	DialTimeout  time.Duration
-	ReadTimeout  time.Duration
-	WriteTimeout time.Duration
+	PoolSize           int
+	MinIdleConns       int
+	PoolTimeout        time.Duration
+	DialTimeout        time.Duration
+	ReadTimeout        time.Duration
+	WriteTimeout       time.Duration
+	ConnMaxIdleTime    time.Duration
+	ConnMaxLifetime    time.Duration
+	StreamPoolSize     int
+	StreamMinIdleConns int
 }
 
 func Init() error {
@@ -61,6 +72,7 @@ func Init() error {
 
 	appConf()
 	metricsConf()
+	autoRecoveryConf()
 	redisConf(opt) // Redis
 
 	return nil
@@ -92,6 +104,27 @@ func appConf() {
 	}
 }
 
+func autoRecoveryConf() {
+	enable := false
+	if viper.IsSet("ENABLE_AUTO_RECOVERY") {
+		enable = viper.GetBool("ENABLE_AUTO_RECOVERY")
+	}
+	maxFailures := viper.GetInt("AUTO_RECOVERY_MAX_FAILURES")
+	if maxFailures <= 0 {
+		maxFailures = 3
+	}
+	checkInterval := viper.GetDuration("AUTO_RECOVERY_CHECK_INTERVAL")
+	if checkInterval <= 0 {
+		checkInterval = 5 * time.Second
+	}
+
+	AutoRecovery = AutoRecoveryConf{
+		Enable:        enable,
+		MaxFailures:   maxFailures,
+		CheckInterval: checkInterval,
+	}
+}
+
 func metricsConf() {
 	metricsPort := viper.GetString("METRICS_PORT")
 	if metricsPort == "" {
@@ -105,16 +138,20 @@ func metricsConf() {
 
 func redisConf(opt copier.Option) {
 	Redis = RedisConf{
-		Host:         "127.0.0.1",
-		Port:         "6379",
-		Password:     "password",
-		DB:           0,
-		PoolSize:     100,
-		MinIdleConns: 10,
-		PoolTimeout:  10 * time.Second,
-		DialTimeout:  5 * time.Second,
-		ReadTimeout:  3 * time.Second,
-		WriteTimeout: 3 * time.Second,
+		Host:               "127.0.0.1",
+		Port:               "6379",
+		Password:           "password",
+		DB:                 0,
+		PoolSize:           100,
+		MinIdleConns:       10,
+		PoolTimeout:        10 * time.Second,
+		DialTimeout:        5 * time.Second,
+		ReadTimeout:        3 * time.Second,
+		WriteTimeout:       3 * time.Second,
+		ConnMaxIdleTime:    5 * time.Minute,
+		ConnMaxLifetime:    30 * time.Minute,
+		StreamPoolSize:     50,
+		StreamMinIdleConns: 5,
 	}
 
 	poolSize := viper.GetInt("REDIS_POOL_SIZE")
@@ -123,6 +160,10 @@ func redisConf(opt copier.Option) {
 	dialTimeout := viper.GetDuration("REDIS_DIAL_TIMEOUT")
 	readTimeout := viper.GetDuration("REDIS_READ_TIMEOUT")
 	writeTimeout := viper.GetDuration("REDIS_WRITE_TIMEOUT")
+	connMaxIdleTime := viper.GetDuration("REDIS_CONN_MAX_IDLE_TIME")
+	connMaxLifetime := viper.GetDuration("REDIS_CONN_MAX_LIFETIME")
+	streamPoolSize := viper.GetInt("REDIS_STREAM_POOL_SIZE")
+	streamMinIdleConns := viper.GetInt("REDIS_STREAM_MIN_IDLE_CONNS")
 
 	copier.CopyWithOption(&Redis, RedisConf{
 		Host:     viper.GetString("REDIS_HOST"),
@@ -148,6 +189,18 @@ func redisConf(opt copier.Option) {
 	}
 	if writeTimeout > 0 {
 		Redis.WriteTimeout = writeTimeout
+	}
+	if connMaxIdleTime > 0 {
+		Redis.ConnMaxIdleTime = connMaxIdleTime
+	}
+	if connMaxLifetime > 0 {
+		Redis.ConnMaxLifetime = connMaxLifetime
+	}
+	if streamPoolSize > 0 {
+		Redis.StreamPoolSize = streamPoolSize
+	}
+	if streamMinIdleConns > 0 {
+		Redis.StreamMinIdleConns = streamMinIdleConns
 	}
 }
 

@@ -17,9 +17,11 @@ import (
 )
 
 type Server struct {
-	listener      net.Listener
-	client        *redis.Client
-	clusterClient *redis.ClusterClient
+	listener            net.Listener
+	client              *redis.Client
+	clusterClient       *redis.ClusterClient
+	streamClient        *redis.Client
+	streamClusterClient *redis.ClusterClient
 }
 
 // connectionState tracks the state of a client connection
@@ -35,11 +37,16 @@ func NewServer(listenAddr string) (*Server, error) {
 	// Create Redis cluster client
 	var client *redis.Client
 	var clusterClient *redis.ClusterClient
+	var streamClient *redis.Client
+	var streamClusterClient *redis.ClusterClient
+
 	hostList := strings.Split(config.Redis.Host, ",")
 	if len(hostList) > 1 {
 		clusterClient = cache.Global.GetClusterClient()
+		streamClusterClient = cache.Global.GetStreamClusterClient()
 	} else {
 		client = cache.Global.GetClient()
+		streamClient = cache.Global.GetStreamClient()
 	}
 	if client == nil && clusterClient == nil {
 		return nil, fmt.Errorf("无法获取Redis客户端")
@@ -66,9 +73,11 @@ func NewServer(listenAddr string) (*Server, error) {
 	}
 
 	return &Server{
-		listener:      listener,
-		client:        client,
-		clusterClient: clusterClient,
+		listener:            listener,
+		client:              client,
+		clusterClient:       clusterClient,
+		streamClient:        streamClient,
+		streamClusterClient: streamClusterClient,
 	}, nil
 }
 
@@ -89,6 +98,9 @@ func (s *Server) Start() error {
 
 func (s *Server) handleConnection(conn net.Conn) {
 	defer conn.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	clientIP := conn.RemoteAddr().String()
 	reader := bufio.NewReader(conn)
@@ -117,7 +129,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 
 		// 处理命令
 		// Handle command
-		response, err := s.handleCommand(command, state)
+		response, err := s.handleCommand(ctx, command, state)
 		duration := time.Since(startTime)
 		durationMs := duration.Milliseconds()
 
@@ -147,9 +159,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 
 // executeTransaction executes all queued commands in a transaction
 // executeTransaction 在事务中执行所有排队的命令
-func (s *Server) executeTransaction(state *connectionState) ([]byte, error) {
-	ctx := context.Background()
-
+func (s *Server) executeTransaction(ctx context.Context, state *connectionState) ([]byte, error) {
 	// Reset transaction state
 	// 重置事务状态
 	state.inTransaction = false
@@ -240,12 +250,11 @@ func (s *Server) executeTransaction(state *connectionState) ([]byte, error) {
 	return formatResponse(results), nil
 }
 
-func (s *Server) handleCommand(cmd []string, state *connectionState) ([]byte, error) {
+func (s *Server) handleCommand(ctx context.Context, cmd []string, state *connectionState) ([]byte, error) {
 	if len(cmd) == 0 {
 		return nil, fmt.Errorf("ERR 未指定命令")
 	}
 
-	ctx := context.Background()
 	var result interface{}
 	var err error
 
@@ -281,7 +290,7 @@ func (s *Server) handleCommand(cmd []string, state *connectionState) ([]byte, er
 		}
 		// Execute all queued commands
 		// 执行所有排队的命令
-		return s.executeTransaction(state)
+		return s.executeTransaction(ctx, state)
 
 	case "DISCARD":
 		if !state.inTransaction {
@@ -803,7 +812,11 @@ func (s *Server) handleCommand(cmd []string, state *connectionState) ([]byte, er
 			return nil, fmt.Errorf("ERR wrong number of arguments for 'xread' command")
 		}
 
-		if s.client != nil {
+		if s.streamClient != nil {
+			result, err = s.streamClient.XRead(ctx, args).Result()
+		} else if s.streamClusterClient != nil {
+			result, err = s.streamClusterClient.XRead(ctx, args).Result()
+		} else if s.client != nil {
 			result, err = s.client.XRead(ctx, args).Result()
 		} else {
 			result, err = s.clusterClient.XRead(ctx, args).Result()
@@ -914,7 +927,19 @@ func (s *Server) handleCommand(cmd []string, state *connectionState) ([]byte, er
 			streamsAndIDs[i+len(streamNames)] = streamIDs[i]
 		}
 
-		if s.client != nil {
+		if s.streamClient != nil {
+			result, err = s.streamClient.XReadGroup(ctx, &redis.XReadGroupArgs{
+				Group:    group,
+				Consumer: consumer,
+				Streams:  streamsAndIDs,
+			}).Result()
+		} else if s.streamClusterClient != nil {
+			result, err = s.streamClusterClient.XReadGroup(ctx, &redis.XReadGroupArgs{
+				Group:    group,
+				Consumer: consumer,
+				Streams:  streamsAndIDs,
+			}).Result()
+		} else if s.client != nil {
 			result, err = s.client.XReadGroup(ctx, &redis.XReadGroupArgs{
 				Group:    group,
 				Consumer: consumer,

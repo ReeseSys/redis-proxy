@@ -15,6 +15,8 @@ type Cache interface {
 	Del(keys ...string)
 	GetClient() *redis.Client
 	GetClusterClient() *redis.ClusterClient
+	GetStreamClient() *redis.Client
+	GetStreamClusterClient() *redis.ClusterClient
 }
 
 var Global Cache
@@ -37,18 +39,22 @@ func Init(cacheType CacheType, config Config) {
 type Config struct {
 	// 单节点时，正常填。集群时用,号分隔多个地址
 	// For a single node, fill in normally. For a cluster, use commas to separate multiple addresses
-	Host string
+	Host               string
 	// 单节点时，正常填。集群时端口要求一样
 	// For a single node, fill in normally. For a cluster, the port requirements are the same
-	Port         string
-	Password     string
-	DB           int
-	PoolSize     int
-	MinIdleConns int
-	PoolTimeout  time.Duration
-	DialTimeout  time.Duration
-	ReadTimeout  time.Duration
-	WriteTimeout time.Duration
+	Port               string
+	Password           string
+	DB                 int
+	PoolSize           int
+	MinIdleConns       int
+	PoolTimeout        time.Duration
+	DialTimeout        time.Duration
+	ReadTimeout        time.Duration
+	WriteTimeout       time.Duration
+	ConnMaxIdleTime    time.Duration
+	ConnMaxLifetime    time.Duration
+	StreamPoolSize     int
+	StreamMinIdleConns int
 }
 
 // NewCache 创建新的缓存实例
@@ -65,4 +71,12 @@ func (c *redisCache) GetClient() *redis.Client {
 
 func (c *redisCache) GetClusterClient() *redis.ClusterClient {
 	return c.clusterClient
+}
+
+func (c *redisCache) GetStreamClient() *redis.Client {
+	return c.streamClient
+}
+
+func (c *redisCache) GetStreamClusterClient() *redis.ClusterClient {
+	return c.streamClusterClient
 }
